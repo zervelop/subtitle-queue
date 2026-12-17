@@ -58,3 +58,14 @@ Run node --test auth.test.mjs to test PKCE, nonce, audience, signed group
 claims and worker bearer verification without live credentials. Run
 `node --test queue.test.mjs` with Miniflare installed to verify the shared queue,
 storage reservations and worker leases against a local Workers runtime.
+
+## Automatic production deployments
+
+GitHub Actions deploys each push to `main` after syntax and authentication tests.
+The workflow uses the encrypted `SUBTITLE_QUEUE_CLOUDFLARE_DEPLOYMENT` repository
+secret, containing a JSON object with `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN`. Use a token with **Individual Workers Editor** scoped to
+`subtitle-queue` only; no zone routes permission is needed. Keep the token and
+all runtime settings out of Git. The deploy script requires the existing Worker,
+inherits its production bindings, and does not touch Custom Domains or the
+Durable Object schema. Preview branches do not deploy.
