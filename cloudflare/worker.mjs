@@ -40,7 +40,12 @@ async function route(req,env) {
   const configured=setup(env);
   if(method==="POST"&&path==="/login") {
     if(!configured) return error("Pocket ID setup is pending",503);
-    return makeLogin(env,origin);
+    try { return await makeLogin(env,origin); }
+    catch (e) {
+      const checked = e instanceof Error && /^(OIDC (HTTP [0-9]{3}|transport unavailable)|Invalid OIDC issuer|Unexpected OIDC endpoint)$/.test(e.message);
+      if(checked) return error("Could not contact Pocket ID ("+e.message+")",503);
+      throw e;
+    }
   }
   if(method==="GET"&&path==="/auth/callback") {
     if(!configured) return error("Pocket ID setup is pending",503);

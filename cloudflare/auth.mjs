@@ -49,8 +49,10 @@ function pinned(raw,issuer) {
   return parsed;
 }
 async function oidcJson(url,opts={}) {
-  const res=await fetch(url,{...opts,redirect:"error",signal:AbortSignal.timeout(10_000)});
-  if(!res.ok) throw Error("OIDC HTTP error");
+  let res;
+  try { res=await fetch(url,{...opts,redirect:"manual",signal:AbortSignal.timeout(10_000)}); }
+  catch { throw Error("OIDC transport unavailable"); }
+  if(!res.ok) throw Error("OIDC HTTP "+res.status);
   const reader=res.body?.getReader();
   if(!reader) throw Error("Missing OIDC response");
   let out="", count=0;
