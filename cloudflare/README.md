@@ -58,3 +58,14 @@ Run node --test auth.test.mjs to test PKCE, nonce, audience, signed group
 claims and worker bearer verification without live credentials. Run
 `node --test queue.test.mjs` with Miniflare installed to verify the shared queue,
 storage reservations and worker leases against a local Workers runtime.
+
+## Automatic production deploys
+
+Connect the existing Worker to this repository through Cloudflare Workers
+Builds, with `main` as the production branch and preview builds disabled.
+Run `node --test cloudflare/auth.test.mjs cloudflare/deploy.test.mjs` as the
+build command, then `node cloudflare/deploy.mjs` as the deploy command.
+Both run from the repository root. The deploy command updates an existing
+Worker and inherits its runtime configuration, including the queue and its
+secrets. Bootstrap a new Worker and queue as described above before running
+the first automatic deploy. GitHub Actions is not required.
