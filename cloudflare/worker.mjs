@@ -11,7 +11,7 @@ function hardened(res,env) {
   const h=new Headers(res.headers);
   h.set("Cache-Control","private, no-store");
   h.set("X-Content-Type-Options","nosniff");
-  h.set("Referrer-Policy","no-referrer");
+  if(!h.has("Referrer-Policy")) h.set("Referrer-Policy","no-referrer");
   h.set("X-Robots-Tag","noindex, nofollow");
   h.set("X-Frame-Options","DENY");
   h.set("Permissions-Policy","camera=(), microphone=(), geolocation=()");
@@ -63,7 +63,10 @@ async function route(req,env) {
   const canUpload=!!queue&&hasWorkerVerifier(env);
   if(method==="GET"&&path==="/") {
     const jobs=owner&&queue?await queue.list(owner):[];
-    return text(page({signedIn:!!owner,configured,canUpload,jobs}),200,"text/html; charset=utf-8");
+    const res=text(page({signedIn:!!owner,configured,canUpload,jobs}),200,"text/html; charset=utf-8");
+    // Keep Origin on same-origin browser form POSTs but never send a cross-origin referrer.
+    res.headers.set("Referrer-Policy","same-origin");
+    return res;
   }
   if(!owner) return text("Unauthorized",401);
   if(!queue) return text("Queue setup pending",503);
