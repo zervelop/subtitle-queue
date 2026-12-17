@@ -2,7 +2,9 @@
 
 Invite-only audio and video transcription. The public HTTPS app only queues jobs; a native Windows worker connects out, runs Faster-Whisper-XXL, and returns an SRT. Nothing opens an inbound listener on the Windows host.
 
-## Run the web app
+The hosted Workers implementation and Pocket ID setup are in [cloudflare/README.md](cloudflare/README.md).
+
+## Run the original Flask web app
 
 Use Python 3.11 or newer. Install dependencies in an isolated venv:
 

@@ -39,7 +39,7 @@ class Client:
         self.opener = urllib.request.build_opener(NoRedirect())
 
     def req(self, path, *, method="GET", data=None, lease=None, content_type=None):
-        h = {"Authorization": "Bearer " + self.token}
+        h = {"Authorization": "Bearer " + self.token, "User-Agent": "SubtitleQueueWorker/1.0"}
         if lease:
             h["X-Job-Lease"] = lease
         if content_type:
