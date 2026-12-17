@@ -2,9 +2,9 @@ import { DurableObject } from "cloudflare:workers";
 
 export const MAX_UPLOAD = 80 * 1024 * 1024;
 const MAX_SRT = 4 * 1024 * 1024;
-const MAX_TOTAL = 160 * 1024 * 1024;
-const MAX_JOBS = 20;
-const MAX_USER_JOBS = 3;
+const MAX_TOTAL = 384 * 1024 * 1024;
+const MAX_JOBS = 100; // Includes retained results and failure metadata.
+const MAX_PENDING = 8; // Includes uploads in flight and the running job.
 const CHUNK = 512 * 1024;
 const LEASE = 180_000;
 const RETENTION = 24 * 3600_000;
@@ -165,8 +165,8 @@ export class SubtitleQueue extends DurableObject {
     if(typeof owner!=="string"||!OWNER.test(owner)) return [];
     const since=Date.now()-RETENTION;
     return this.#sql.exec(`SELECT id,name,language,status,created,finished FROM jobs
-      WHERE owner=? AND status<>'uploading' AND (finished IS NULL OR finished>?)
-      ORDER BY created DESC,id DESC`,owner,since).toArray();
+      WHERE status<>'uploading' AND (finished IS NULL OR finished>?)
+      ORDER BY created DESC,id DESC`,since).toArray();
   }
 
   async upload(owner,options,body) {
@@ -181,9 +181,9 @@ export class SubtitleQueue extends DurableObject {
     const reserved=this.#transaction(()=>{
       this.#sweep(now);
       const usage=this.#one("SELECT COUNT(*) AS jobs,COALESCE(SUM(reserved),0) AS bytes FROM jobs");
-      const quota=this.#one(`SELECT COUNT(*) AS jobs FROM jobs WHERE owner=?
-        AND status IN ('uploading','queued','working')`,owner).jobs;
-      if(usage.jobs>=MAX_JOBS||quota>=MAX_USER_JOBS||usage.bytes+cap+MAX_SRT>MAX_TOTAL) return false;
+      const pending=this.#one(`SELECT COUNT(*) AS jobs FROM jobs
+        WHERE status IN ('uploading','queued','working')`).jobs;
+      if(usage.jobs>=MAX_JOBS||pending>=MAX_PENDING||usage.bytes+cap+MAX_SRT>MAX_TOTAL) return false;
       this.#sql.exec(`INSERT INTO jobs(id,owner,name,ext,language,status,created,reserved)
         VALUES (?,?,?,?,?,'uploading',?,?)`,id,owner,name,ext,language,now,cap+MAX_SRT);
       return true;
@@ -252,7 +252,7 @@ export class SubtitleQueue extends DurableObject {
   async download(owner,id) {
     if(typeof owner!=="string"||!OWNER.test(owner)||typeof id!=="string"||!SAFE_ID.test(id)) return empty(404);
     const job=this.#one(`SELECT name,result_parts FROM jobs
-      WHERE owner=? AND id=? AND status='ready' AND finished>?`,owner,id,Date.now()-RETENTION);
+      WHERE id=? AND status='ready' AND finished>?`,id,Date.now()-RETENTION);
     if(!job) return empty(404);
     const filename=(job.name.replace(/\.[^.]*$/,"")||"subtitle")+".srt";
     return new Response(this.#stream(id,"result",job.result_parts),{headers:{...noCache,

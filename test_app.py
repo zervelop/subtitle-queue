@@ -1,10 +1,9 @@
-import io
-import re
 import sqlite3
 import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import requests
@@ -72,6 +71,17 @@ class Workflow(unittest.TestCase):
         lease = job["lease"]
         self.assertEqual(self.worker("POST","claim").status_code,204)
         self.assertEqual(self.worker("POST",prefix+"heartbeat",lease).status_code,204)
+        self.assertEqual(self.call("GET","/worker/"+prefix+"input",headers=self.user("bob")).status_code,401)
+        self.assertEqual(self.call("GET","/"+prefix+"input",headers=self.user("bob")).status_code,404)
+        self.assertEqual(self.call("GET","/jobs/status").status_code,401)
+        self.assertIn("Recording.wav",self.call("GET","/",headers=self.user("bob")).text)
+        self.assertNotIn("Recording.wav",self.call("GET","/").text)
+        for viewer in ("alice", "bob"):
+            jobs = self.call("GET","/jobs/status",headers=self.user(viewer)).json()["jobs"]
+            self.assertEqual([row["id"] for row in jobs],[job["id"]])
+            self.assertEqual(jobs[0]["status"],"working")
+            self.assertNotIn("owner",jobs[0])
+
         response = self.worker("GET",prefix+"input",lease)
         self.assertEqual(response.headers["X-Media-Extension"],"wav")
         self.assertEqual(response.content,upload_bytes)
@@ -81,8 +91,11 @@ class Workflow(unittest.TestCase):
         self.assertEqual(final.content,SRT)
         self.assertIn("attachment",final.headers["Content-Disposition"])
         self.assertEqual(final.headers["Cache-Control"],"no-store")
-        self.assertEqual(self.call("GET","/"+prefix+"download",headers=self.user("bob")).status_code,404)
+        self.assertEqual(self.call("GET","/"+prefix+"download",headers=self.user("bob")).content,SRT)
         self.assertEqual(self.call("GET","/"+prefix+"download").status_code,401)
+        with sqlite3.connect(self.path + "/queue.sqlite3") as db:
+            db.execute("UPDATE jobs SET finished=0")
+        self.assertEqual(self.call("GET","/"+prefix+"download",headers=self.user("bob")).status_code,404)
         self.assertEqual(self.call("GET","/jobs/status",headers=self.user("bob")).json(),{"jobs":[]})
 
     def test_denials_limits_and_queue(self):
@@ -94,9 +107,33 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.upload(media=b"MZ"+WAV).status_code,415)
         self.assertEqual(self.upload(filename="payload.exe").status_code,415)
         self.assertEqual(self.upload(media=WAV+b"x"*(1024*1024)).status_code,413)
-        for _ in range(3):
+        for _ in range(8):
             self.assertEqual(self.upload().status_code,303)
-        self.assertEqual(self.upload().status_code,429)
+        self.assertEqual(self.upload(name="bob").status_code,429)
+
+    def test_competing_uploads_share_global_slot_limit(self):
+        self.app.config["MAX_ACTIVE_JOBS"] = 1
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(self.upload,name=name) for name in ("alice","bob")]
+            outcomes = sorted(job.result().status_code for job in jobs)
+        self.assertEqual(outcomes,[303,429])
+        with sqlite3.connect(self.path + "/queue.sqlite3") as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM upload_slots").fetchone()[0],0)
+
+    def test_retained_result_and_active_reservations_count_toward_one_limit(self):
+        # Account for existing SRT plus the new file and a 4 MiB SRT allowance.
+        self.app.config["MAX_RETAINED"] = (4 * 1024 * 1024) + 32_768
+        media = WAV + bytes(20_000)
+        jid, lease = self.workflow()
+        srt = SRT + b"x" * 16_384
+        self.assertEqual(self.worker("POST",f"jobs/{jid}/complete",lease,data=srt).status_code,204)
+        self.assertEqual(self.upload(name="bob",media=media).status_code,429)
+        with sqlite3.connect(self.path + "/queue.sqlite3") as db:
+            db.execute("UPDATE jobs SET finished=0")
+        self.assertEqual(self.upload(name="bob",media=media).status_code,303)
+        self.assertEqual(self.upload(media=WAV).status_code,429)
+        with sqlite3.connect(self.path + "/queue.sqlite3") as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM upload_slots").fetchone()[0],0)
 
     def test_leases_retry_and_cleanup(self):
         jid,old = self.workflow()
@@ -109,8 +146,8 @@ class Workflow(unittest.TestCase):
         self.assertNotEqual(new["lease"],old)
         self.assertEqual(self.worker("POST",prefix+"complete",old,data=SRT).status_code,409)
         self.assertEqual(self.worker("POST",prefix+"fail",new["lease"]).status_code,204)
-        self.assertEqual(self.call("GET","/jobs/status",headers=self.user("alice")).json(),
-                         {"jobs":[{"id":jid,"status":"failed"}]})
+        jobs = self.call("GET","/jobs/status",headers=self.user("bob")).json()["jobs"]
+        self.assertEqual([(j["id"],j["status"]) for j in jobs],[(jid,"failed")])
         with sqlite3.connect(self.path + "/queue.sqlite3") as db:
             db.execute("UPDATE jobs SET finished=0")
         self.assertEqual(self.worker("POST","claim").status_code,204)

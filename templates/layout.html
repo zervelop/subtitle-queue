@@ -14,6 +14,6 @@
     {% if user %}<form action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="secondary">Sign out</button></form>{% endif %}
   </header>
   <main class="shell">{% block content %}{% endblock %}</main>
-  <footer class="shell footer"><strong>SUBTITLE QUEUE</strong><span>Only you can download your subtitles. {% if retention %}Results expire after {{ retention }} hours.{% endif %}</span></footer>
+  <footer class="shell footer"><strong>SUBTITLE QUEUE</strong><span>Invited users can download shared subtitles. {% if retention %}Results expire after {{ retention }} hours.{% endif %}</span></footer>
 </body>
 </html>

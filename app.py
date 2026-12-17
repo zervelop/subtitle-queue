@@ -24,6 +24,10 @@ KINDS = {
 }
 MODEL = "large-v3"
 OUTPUT_MAX = 4 * 1024 * 1024
+UPLOAD_MAX = 80 * 1024 * 1024
+RETAINED_MAX = 384 * 1024 * 1024
+MAX_ACTIVE_JOBS = 8
+UPLOAD_SLOT_SECONDS = 20 * 60
 LEASE_SECONDS = 180
 ATTEMPTS = 3
 
@@ -56,8 +60,8 @@ def create_app(overrides=None):
         DATA=os.environ.get("SUBTITLE_QUEUE_DATA_DIR", "./instance"),
         MAX_UPLOAD=int(os.environ.get("SUBTITLE_QUEUE_MAX_UPLOAD_MIB", "80")) * 1024 * 1024,
         RETENTION_HOURS=int(os.environ.get("SUBTITLE_QUEUE_RETENTION_HOURS", "24")),
-        MAX_JOBS=20,
-        MAX_ACTIVE_PER_USER=3,
+        MAX_ACTIVE_JOBS=MAX_ACTIVE_JOBS,
+        MAX_RETAINED=RETAINED_MAX,
         MAX_FORM_MEMORY_SIZE=256 * 1024,
         MAX_FORM_PARTS=5,
         SESSION_COOKIE_NAME="__Host-subtitle-queue",
@@ -88,8 +92,10 @@ def create_app(overrides=None):
     subjects = frozenset(c["ALLOWED_SUBJECTS"].split())
     if not c["OIDC_CLIENT_ID"] or not c["OIDC_CLIENT_SECRET"] or not (c["GROUP"] or subjects):
         raise RuntimeError("Pocket ID credentials plus a group or explicit subjects are required")
-    if c["MAX_UPLOAD"] < 1024 or c["RETENTION_HOURS"] < 1:
-        raise RuntimeError("Upload/retention limits must be positive")
+    if not (1024 <= c["MAX_UPLOAD"] <= UPLOAD_MAX and 1 <= c["RETENTION_HOURS"] <= 24
+            and 1 <= c["MAX_ACTIVE_JOBS"] <= MAX_ACTIVE_JOBS
+            and OUTPUT_MAX <= c["MAX_RETAINED"] <= RETAINED_MAX):
+        raise RuntimeError("Limits exceed the allowed upload, queue, storage, or retention bounds")
     data = Path(c["DATA"]).resolve()
     inputs, outputs = data / "inputs", data / "outputs"
     for directory in (data, inputs, outputs):
@@ -128,6 +134,10 @@ def create_app(overrides=None):
           );
           CREATE INDEX IF NOT EXISTS queue_order ON jobs(status,created);
           CREATE INDEX IF NOT EXISTS by_owner ON jobs(owner,created);
+          CREATE UNIQUE INDEX IF NOT EXISTS one_active_lease ON jobs(status) WHERE status='working';
+          CREATE TABLE IF NOT EXISTS upload_slots (
+            id TEXT PRIMARY KEY, started INTEGER NOT NULL, reserved INTEGER NOT NULL
+          );
         """)
 
     oauth = OAuth(app)
@@ -191,6 +201,51 @@ def create_app(overrides=None):
                       finished=CASE WHEN attempts >= ? THEN ? ELSE NULL END,
                       lease=NULL,lease_end=NULL WHERE status='working' AND lease_end <= ?""",
                    (ATTEMPTS, ATTEMPTS, stamp, stamp))
+        # Inputs of exhausted or overdue jobs have no further consumer.
+        failed_jobs = db.execute("SELECT id,ext FROM jobs WHERE status='failed'")
+        for job in failed_jobs:
+            remove_input(job)
+
+    def remove_input(job):
+        try:
+            (inputs / (job["id"] + "." + job["ext"])).unlink(missing_ok=True)
+        except OSError:
+            app.logger.warning("Deferred cleanup of terminal input")
+
+    def retained_bytes():
+        # Count actual source and result files so an interrupted cleanup or orphan
+        # still consumes quota. Call only under the same database lock as file writes.
+        size = 0
+        for directory in (inputs, outputs):
+            for path in directory.iterdir():
+                try:
+                    if path.is_file():
+                        size += path.stat().st_size
+                except FileNotFoundError:
+                    pass
+        return size
+
+    def reserve_upload(jid, incoming_size):
+        stamp = now()
+        with database(write=True) as db:
+            recover(db, stamp)
+            purge(db, stamp)
+            db.execute("DELETE FROM upload_slots WHERE started <= ?", (stamp - UPLOAD_SLOT_SECONDS,))
+            active = db.execute("SELECT COUNT(*) FROM jobs WHERE status IN ('queued','working')").fetchone()[0]
+            slots = db.execute("SELECT COUNT(*), COALESCE(SUM(reserved),0) FROM upload_slots").fetchone()
+            if active + slots[0] >= c["MAX_ACTIVE_JOBS"]:
+                return False
+            reserved = incoming_size + OUTPUT_MAX
+            if retained_bytes() + active * OUTPUT_MAX + slots[1] + reserved > c["MAX_RETAINED"]:
+                return False
+            db.execute("INSERT INTO upload_slots VALUES (?,?,?)", (jid, stamp, reserved))
+        return True
+
+    def shared_jobs(db):
+        return db.execute("""SELECT id,name,language,status FROM jobs
+                             WHERE finished IS NULL OR finished > ?
+                             ORDER BY created DESC,rowid DESC""",
+                          (now() - c["RETENTION_HOURS"] * 3600,)).fetchall()
 
     @app.cli.command("purge")
     def purge_command():
@@ -198,6 +253,7 @@ def create_app(overrides=None):
         with database(write=True) as db:
             recover(db, stamp)
             count = purge(db, stamp)
+            db.execute("DELETE FROM upload_slots WHERE started <= ?", (stamp - UPLOAD_SLOT_SECONDS,))
             # Reclaim crash-orphaned files after an hour, under the same lock as publication.
             ids = {row["id"] for row in db.execute("SELECT id FROM jobs")}
             orphans = 0
@@ -214,8 +270,7 @@ def create_app(overrides=None):
         jobs = []
         if user:
             with database() as db:
-                jobs = db.execute("SELECT * FROM jobs WHERE owner=? ORDER BY created DESC,id DESC",
-                                  (user,)).fetchall()
+                jobs = shared_jobs(db)
         return render_template("home.html", user=user, jobs=jobs, languages=LANGUAGES,
                                csrf=csrf_token(), upload_mib=c["MAX_UPLOAD"] // (1024 * 1024),
                                retention=c["RETENTION_HOURS"], extensions=",".join("." + k for k in KINDS))
@@ -264,42 +319,55 @@ def create_app(overrides=None):
         user = subject()
         if not user:
             abort(401)
-        check_csrf()
-        upload = request.files.get("file")
-        language = request.form.get("language")
-        if language not in LANGUAGES or not upload or not upload.filename:
+        if request.mimetype != "multipart/form-data":
             abort(400)
-        raw = re.split(r"[/\\\\]", upload.filename)[-1]
-        name = "".join(ch for ch in raw if ch.isprintable()).strip()[-160:]
-        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
-        if not media_matches(ext, upload.stream.read(16)):
-            abort(415)
-        upload.stream.seek(0, 2)
-        size = upload.stream.tell()
-        upload.stream.seek(0)
-        if size > c["MAX_UPLOAD"]:
+        length = request.content_length
+        if length is not None and length > c["MAX_CONTENT_LENGTH"]:
             abort(413)
+        incoming_size = min(length, c["MAX_UPLOAD"]) if length is not None else c["MAX_UPLOAD"]
         jid = secrets.token_hex(16)
-        path = inputs / f"{jid}.{ext}"
-        with database(write=True) as db:
-            stamp = now()
-            recover(db, stamp)
-            purge(db, stamp)
-            if db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] >= c["MAX_JOBS"]:
-                abort(429)
-            if db.execute("SELECT COUNT(*) FROM jobs WHERE owner=? AND status IN ('queued','working')",
-                          (user,)).fetchone()[0] >= c["MAX_ACTIVE_PER_USER"]:
-                abort(429)
-            try:
-                with path.open("xb") as target:
-                    shutil.copyfileobj(upload.stream, target, 1024 * 1024)
-                    target.flush()
-                    os.fsync(target.fileno())
-                db.execute("INSERT INTO jobs(id,owner,name,ext,bytes,language,status,created) VALUES (?,?,?,?,?,?,'queued',?)",
-                           (jid, user, name, ext, size, language, stamp))
-            except BaseException:
-                path.unlink(missing_ok=True)
-                raise
+        if not reserve_upload(jid, incoming_size):
+            abort(429)
+        published = False
+        try:
+            check_csrf()
+            upload = request.files.get("file")
+            language = request.form.get("language")
+            if language not in LANGUAGES or not upload or not upload.filename:
+                abort(400)
+            raw = re.split(r"[/\\\\]", upload.filename)[-1]
+            name = "".join(ch for ch in raw if ch.isprintable()).strip()[-160:]
+            ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+            if not media_matches(ext, upload.stream.read(16)):
+                abort(415)
+            upload.stream.seek(0, 2)
+            size = upload.stream.tell()
+            upload.stream.seek(0)
+            if not 0 < size <= incoming_size:
+                abort(413)
+            path = inputs / f"{jid}.{ext}"
+            with database(write=True) as db:
+                stamp = now()
+                if not db.execute("SELECT 1 FROM upload_slots WHERE id=? AND started>?",
+                                  (jid, stamp - UPLOAD_SLOT_SECONDS)).fetchone():
+                    abort(408)
+                try:
+                    with path.open("xb") as target:
+                        shutil.copyfileobj(upload.stream, target, 1024 * 1024)
+                        target.flush()
+                        os.fsync(target.fileno())
+                    db.execute("""INSERT INTO jobs(id,owner,name,ext,bytes,language,status,created)
+                                  VALUES (?,?,?,?,?,?,'queued',?)""",
+                               (jid, user, name, ext, size, language, stamp))
+                    db.execute("DELETE FROM upload_slots WHERE id=?", (jid,))
+                except BaseException:
+                    path.unlink(missing_ok=True)
+                    raise
+            published = True
+        finally:
+            if not published:
+                with database(write=True) as db:
+                    db.execute("DELETE FROM upload_slots WHERE id=?", (jid,))
         flash("Upload received. Your transcription is in the queue.")
         return redirect(url_for("home"), 303)
 
@@ -309,17 +377,20 @@ def create_app(overrides=None):
         if not user:
             abort(401)
         with database() as db:
-            rows = db.execute("SELECT id,status FROM jobs WHERE owner=?", (user,)).fetchall()
-        return {"jobs": [dict(row) for row in rows]}
+            rows = shared_jobs(db)
+        return {"jobs": [{**dict(row), "language_label": LANGUAGES.get(row["language"], row["language"])}
+                         for row in rows]}
 
     @app.get("/jobs/<jid>/download")
     def download(jid):
         user = subject()
         if not user:
             abort(401)
+        if not re.fullmatch(r"[a-f0-9]{32}", jid):
+            abort(404)
         with database() as db:
-            row = db.execute("SELECT name,finished FROM jobs WHERE id=? AND owner=? AND status='ready'",
-                             (jid, user)).fetchone()
+            row = db.execute("SELECT name,finished FROM jobs WHERE id=? AND status='ready'",
+                             (jid,)).fetchone()
         if not row or row["finished"] <= now() - c["RETENTION_HOURS"] * 3600:
             abort(404)
         path = outputs / (jid + ".srt")
@@ -427,10 +498,9 @@ def create_app(overrides=None):
                            (stamp, jid))
             finally:
                 pending.unlink(missing_ok=True)
-        try:
-            (inputs / (jid + "." + row["ext"])).unlink(missing_ok=True)
-        except OSError:
-            app.logger.warning("Deferred cleanup of completed input")
+        # Keep the existing recoverable ordering: commit the result first. A tiny
+        # window where both files exist is conservatively counted against quota.
+        remove_input(row)
         return "", 204
 
     @app.post("/worker/jobs/<jid>/fail")
@@ -440,16 +510,14 @@ def create_app(overrides=None):
             row = leased(db, jid, stamp)
             db.execute("UPDATE jobs SET status='failed',finished=?,lease=NULL,lease_end=NULL WHERE id=?",
                        (stamp, jid))
-        try:
-            (inputs / (jid + "." + row["ext"])).unlink(missing_ok=True)
-        except OSError:
-            app.logger.warning("Deferred cleanup of failed input")
+        remove_input(row)
         return "", 204
 
     @app.errorhandler(400)
     @app.errorhandler(401)
     @app.errorhandler(403)
     @app.errorhandler(404)
+    @app.errorhandler(408)
     @app.errorhandler(409)
     @app.errorhandler(413)
     @app.errorhandler(415)
@@ -463,12 +531,13 @@ def create_app(overrides=None):
             400: "Check the file and language, then try again.",
             401: "Sign in again to continue.",
             403: "This account or request isn’t allowed.",
-            404: "This file doesn’t exist, isn’t yours, or has expired.",
+            404: "This file doesn’t exist or has expired.",
+            408: "The upload took too long. Try again with a smaller file.",
             409: "This job is no longer available.",
             413: "That file is bigger than the upload limit.",
             415: "Choose a supported audio or video file.",
             422: "The file couldn’t be accepted.",
-            429: "The queue is full. Wait for a job to finish or expire.",
+            429: "The shared queue or storage is full. Wait for a job to finish or expire.",
             502: "The login provider couldn’t be verified.",
         }
         return render_template("error.html", message=messages[error.code]), error.code

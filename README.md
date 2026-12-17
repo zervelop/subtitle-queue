@@ -24,7 +24,7 @@ Put the following variables in a service environment file writable only by its o
     SUBTITLE_QUEUE_MAX_UPLOAD_MIB=80
     SUBTITLE_QUEUE_RETENTION_HOURS=24
 
-Create the data directory mode 0700 and generate secrets with `openssl rand -hex 32` or a comparable secure generator. Replace the example OIDC issuer with the exact origin of your Pocket ID instance. Set the OIDC callback to `https://YOUR-TRANSCRIPTION-HOST/auth/callback`. Require the same dedicated group in Pocket ID's client access settings. The app checks the signed ID token's group itself too. Optional whitespace-separated `SUBTITLE_QUEUE_OIDC_SUBJECTS` imposes an additional immutable subject allowlist; leaving the group blank is allowed only with explicit subjects. Do not use personal email addresses as subject IDs. Users only get their own jobs. Local sessions expire after two hours; changing Pocket ID membership cuts off new logins, but a current session can last until its two-hour expiry (rotate the session secret to sign out everyone immediately if necessary).
+Create the data directory mode 0700 and generate secrets with `openssl rand -hex 32` or a comparable secure generator. Replace the example OIDC issuer with the exact origin of your Pocket ID instance. Set the OIDC callback to `https://YOUR-TRANSCRIPTION-HOST/auth/callback`. Require the same dedicated group in Pocket ID's client access settings. The app checks the signed ID token's group itself too. Optional whitespace-separated `SUBTITLE_QUEUE_OIDC_SUBJECTS` imposes an additional immutable subject allowlist; leaving the group blank is allowed only with explicit subjects. Do not use personal email addresses as subject IDs. All authorized invitees share the same job list and can download any finished SRT. The original audio or video is available only to the authenticated worker; uploader IDs are internal and are not exposed to invitees. Local sessions expire after two hours; changing Pocket ID membership cuts off new logins, but a current session can last until its two-hour expiry (rotate the session secret to sign out everyone immediately if necessary).
 
 Run the web service behind an HTTPS reverse proxy, on loopback only, as an unprivileged dedicated account:
 
@@ -36,7 +36,7 @@ Schedule the following hourly using the same private environment and service acc
 
     .venv/bin/flask --app 'app:create_app()' purge
 
-Upload media is removed promptly after a worker finishes. Outputs and terminal job metadata expire; overdue queued jobs fail, and abandoned jobs can be retried up to three times. Account-level concurrency and global queue caps limit storage; use a dedicated disk quota and rate limit for sustained uploads. Only fixed upload formats are accepted, and magic checks are not a full media validator. Worker should run least-privileged and pass local-only protocols to media decoders. Do not send confidential filenames or file contents to request logging. Neither the web app nor the worker emails anything.
+Upload media is removed promptly after a worker finishes. Outputs and terminal job metadata expire; overdue queued jobs fail, and abandoned jobs can be retried up to three times. Across all invitees, there are at most eight simultaneous uploading, queued, or working jobs and a 384 MiB aggregate media/result budget, including a 4 MiB SRT allowance reserved per active job. Uploads are capped at 80 MiB per file, results expire by default after 24 hours, and only one worker lease can be active at a time. Use a dedicated disk quota and rate limit for sustained uploads. The reverse proxy or WSGI server may spool HTTP requests before they reach the Flask queue, so apply its body size and concurrency limits separately. Only fixed upload formats are accepted, and magic checks are not a full media validator. Worker should run least-privileged and pass local-only protocols to media decoders. Do not send confidential filenames or file contents to request logging. Neither the web app nor the worker emails anything.
 
 ## Worker API (all requests need the bearer token)
 
@@ -66,4 +66,4 @@ The environment file must be owner/root-only. Configure the exact matching
 Pocket ID callback, restrict the app to the dedicated group, and test a member
 and a nonmember through the live login before opening uploads to invitees.
 Test an authenticated upload through the public proxy, the real Windows GPU
-worker, owner-only download, and expiry before inviting anyone. No inbound route to the Windows host is needed. See [worker setup](WORKER.md).
+worker, cross-invitee download, rejection without login, and expiry before inviting anyone. No inbound route to the Windows host is needed. See [worker setup](WORKER.md).

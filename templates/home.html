@@ -25,7 +25,7 @@
       <div class="file-field">
         <label for="file">Audio or video file</label>
         <input id="file" type="file" name="file" accept="{{ extensions }}" required aria-describedby="file-hint">
-        <small id="file-hint">MP4, MOV, MKV, WebM, MP3, WAV and more. Up to {{ upload_mib }} MiB.</small>
+        <small id="file-hint">MP4, MOV, MKV, WebM, MP3, WAV and more. Up to {{ upload_mib }} MiB. Invitees can see the filename and download the finished subtitles.</small>
       </div>
       <div class="language-field">
         <label for="language">Spoken language</label>
@@ -39,9 +39,8 @@
   </section>
   <section class="card results">
     <div class="section-label">02 / DOWNLOAD</div>
-    <h2>Your transcriptions</h2>
-    {% if jobs %}
-    <ul id="jobs" class="jobs">
+    <h2>Shared transcriptions</h2>
+    <ul id="jobs" class="jobs"{% if not jobs %} hidden{% endif %}>
       {% for job in jobs %}
       <li data-job="{{ job.id }}" data-status="{{ job.status }}">
         <span class="job-title">{{ job.name }} <small>{{ languages[job.language] }}</small></span>
@@ -50,9 +49,7 @@
       </li>
       {% endfor %}
     </ul>
-    {% else %}
-    <div class="empty"><span aria-hidden="true">[ ··· ]</span><p>No transcriptions yet.</p><small>Your next upload will appear here.</small></div>
-    {% endif %}
+    <div id="jobs-empty" class="empty"{% if jobs %} hidden{% endif %}><span aria-hidden="true">[ ··· ]</span><p>No transcriptions yet.</p><small>New uploads from any invitee will appear here.</small></div>
   </section>
 </div>
 {% endif %}

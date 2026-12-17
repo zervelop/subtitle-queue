@@ -3,8 +3,13 @@
 The Workers implementation is separate from the original Flask deployment.
 It uses a SQLite Durable Object named SubtitleQueue as its queue and private
 temporary storage. It needs no R2, D1, custom domain or inbound connection to
-the Windows machine. The browser upload limit is 80 MiB, with a 160 MiB
-aggregate storage cap and 24-hour retention.
+the Windows machine. The browser upload limit is 80 MiB, with a 384 MiB
+aggregate storage cap and 24-hour retention. Up to eight uploads or jobs can
+be pending, including the one active transcription. Each pending job reserves
+its media size plus up to 4 MiB of SRT output. Once finished, source media is
+removed; SRTs count only for their actual size. Up to 100 records are retained.
+All signed-in group members share the queue, filenames and finished SRTs.
+Original media is available only to the authenticated Windows worker.
 
 ## First deployment
 
@@ -43,11 +48,13 @@ worker.py and WORKER.md; its HTTPS server is the workers.dev origin.
 The browser has no upload access without a valid Pocket ID session. Verify
 one permitted and one denied account, then upload non-sensitive test audio,
 check the worker processes it with CUDA and download the owner's SRT. Check
-that another account can't access that download. Configure a dedicated
+that another permitted group member can see and download the same SRT, and a signed-out account cannot. Configure a dedicated
 standard Windows account before running unattended; do not introduce it as
 an administrator. Rotating the client, group or session configuration should
 be followed by session-key rotation when already signed-in guests need to be
 signed out immediately.
 
 Run node --test auth.test.mjs to test PKCE, nonce, audience, signed group
-claims and worker bearer verification without live credentials.
+claims and worker bearer verification without live credentials. Run
+`node --test queue.test.mjs` with Miniflare installed to verify the shared queue,
+storage reservations and worker leases against a local Workers runtime.

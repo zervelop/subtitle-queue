@@ -42,7 +42,10 @@ class WorkerIntegration(unittest.TestCase):
             result = app.call("GET",f"/jobs/{jid}/download",headers=app.user("alice"))
             self.assertEqual(result.status_code,200)
             self.assertIn(b"Hello.",result.content)
-            self.assertEqual(app.call("GET",f"/jobs/{jid}/download",headers=app.user("bob")).status_code,404)
+            shared = app.call("GET",f"/jobs/{jid}/download",headers=app.user("bob"))
+            self.assertEqual(shared.status_code,200)
+            self.assertEqual(shared.content,result.content)
+            self.assertEqual(app.call("GET",f"/jobs/{jid}/download").status_code,401)
             self.assertEqual(list(spool.iterdir()),[])
             self.assertEqual(list(Path(app.path,"inputs").iterdir()),[])
 

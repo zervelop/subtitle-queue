@@ -13,10 +13,10 @@ export function page({signedIn,configured,canUpload,jobs=[]}) {
    (configured?'Use your Pocket ID passkey to sign in.':'Pocket ID setup is pending. Uploads and downloads are locked.')+
    '</p>'+(configured?'<form action="/login" method="post"><button type="submit">Sign in with Pocket ID ↗</button></form>':'')+'</section>');
  return html('<div class="workspace"><section class="card"><div class="section-label">01 / UPLOAD</div><h2>New transcription</h2>'+
- (canUpload?'<form id="upload"><div class="file-field"><label for="file">Audio or video file</label><input id="file" type="file" accept=".mp4,.m4a,.mov,.mkv,.webm,.mp3,.wav,.ogg,.opus,.flac" required><small>Up to 80 MiB.</small></div><div class="language-field"><label for="language">Spoken language</label><select id="language">'+Object.entries(label).map(([v,k])=>'<option value="'+v+'">'+k+'</option>').join('')+
+ (canUpload?'<form id="upload"><div class="file-field"><label for="file">Audio or video file</label><input id="file" type="file" accept=".mp4,.m4a,.mov,.mkv,.webm,.mp3,.wav,.ogg,.opus,.flac" required><small>Up to 80 MiB per file. Everyone with access can see the filename and download the finished SRT.</small></div><div class="language-field"><label for="language">Spoken language</label><select id="language">'+Object.entries(label).map(([v,k])=>'<option value="'+v+'">'+k+'</option>').join('')+
  '</select></div><button type="submit">Start transcription ↗</button><p id="upload-progress" class="upload-progress" role="status" hidden></p></form>':'<p>Uploads are paused until the Windows worker is configured.</p>')+
- '</section><section class="card results"><div class="section-label">02 / DOWNLOAD</div><h2>Your transcriptions</h2>'+
- (jobs.length?'<ul id="jobs" class="jobs">'+jobs.map(j=>'<li data-job="'+escape(j.id)+'" data-status="'+escape(j.status)+'"><span class="job-title">'+escape(j.name)+' <small>'+escape(label[j.language])+'</small></span><span class="job-status" role="status">'+escape(show[j.status]||"Pending")+'</span><a class="download" href="/jobs/'+encodeURIComponent(j.id)+'/download"'+(j.status==="ready"?'':' hidden')+'>Download SRT ↓</a></li>').join('')+'</ul>':'<div class="empty"><span aria-hidden="true">[ ··· ]</span><p>No transcriptions yet.</p></div>')+
+ '</section><section class="card results"><div class="section-label">02 / DOWNLOAD</div><h2>Shared transcriptions</h2>'+
+ (jobs.length?'<ul id="jobs" class="jobs">'+jobs.map(j=>'<li data-job="'+escape(j.id)+'" data-status="'+escape(j.status)+'"><span class="job-title">'+escape(j.name)+' <small>'+escape(label[j.language])+'</small></span><span class="job-status" role="status">'+escape(show[j.status]||"Pending")+'</span><a class="download" href="/jobs/'+encodeURIComponent(j.id)+'/download"'+(j.status==="ready"?'':' hidden')+'>Download SRT ↓</a></li>').join('')+'</ul>':'<div class="empty"><span aria-hidden="true">[ ··· ]</span><p>No transcriptions yet. Jobs run one at a time.</p></div>')+
  '</section></div>',true);
 }
 export const uiScript = `
@@ -39,19 +39,26 @@ if(form){form.addEventListener('submit',ev=>{
  x.onload=()=>{
    if(x.status===201){location.reload();return}
    button.disabled=false;
-   status.textContent=({401:'Sign in again to upload.',403:'Refresh the page and try again.',413:'This file is over the limit.',415:'Unsupported audio or video format.',429:'The queue is full. Try again later.',503:'Uploads are paused right now.'})[x.status]||'Upload did not finish. Try again.';
+   status.textContent=({401:'Sign in again to upload.',403:'Refresh the page and try again.',413:'This file is over the limit.',415:'Unsupported audio or video format.',429:'The shared queue or temporary storage is full. Try again after a job finishes.',503:'Uploads are paused right now.'})[x.status]||'Upload did not finish. Try again.';
  };
  x.onerror=x.ontimeout=()=>{button.disabled=false;status.textContent='Upload interrupted. Try again.'};
  x.send(file);
 })}
 const statuses={queued:'Queued',working:'Transcribing',ready:'Ready',failed:'Couldn’t transcribe',uploading:'Receiving'};
 async function refresh(){
- if(document.hidden||!document.querySelector('[data-status="queued"],[data-status="working"],[data-status="uploading"]'))return;
+ if(document.hidden||!document.querySelector('form[action="/logout"]'))return;
  try {
    const r=await fetch('/jobs/status',{cache:'no-store'});
    if(!r.ok)return;
    const data=await r.json();const byId=new Map(data.jobs.map(j=>[j.id,j.status]));
-   for(const node of document.querySelectorAll('[data-job]')){
+   const nodes=[...document.querySelectorAll('[data-job]')];
+   const localIds=new Set(nodes.map(node=>node.dataset.job));
+   const selectedFile=document.querySelector('#file')?.files?.length;
+   if(!selectedFile && (nodes.length!==byId.size || data.jobs.some(j=>!localIds.has(j.id)))){
+     location.reload();
+     return;
+   }
+   for(const node of nodes){
     const next=byId.get(node.dataset.job);
     if(!next||next===node.dataset.status)continue;
     node.dataset.status=next;
@@ -60,5 +67,5 @@ async function refresh(){
    }
  }catch{}
 }
-setInterval(refresh,5000);
+setInterval(refresh,10000);
 `;
