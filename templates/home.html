@@ -1,0 +1,59 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="intro">
+  <div class="eyebrow"><span class="light"></span> PRIVATE TRANSCRIPTION</div>
+  <h1>From audio<br>to subtitles<span>.</span></h1>
+  <p>Upload a recording or video. Get an SRT file you can open in Subtitle Edit or your favourite video player.</p>
+</section>
+{% if not user %}
+<section class="card welcome">
+  <h2>Enter Subtitle Queue</h2>
+  <p>This workspace is invite-only. Use your Pocket ID passkey to sign in.</p>
+  <form method="post" action="{{ url_for('login') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Sign in with Pocket ID <span aria-hidden="true">↗</span></button>
+  </form>
+</section>
+{% else %}
+{% for message in get_flashed_messages() %}<p class="notice" role="status">{{ message }}</p>{% endfor %}
+<div class="workspace">
+  <section class="card">
+    <div class="section-label">01 / UPLOAD</div>
+    <h2>New transcription</h2>
+    <form id="upload" method="post" enctype="multipart/form-data" action="{{ url_for('upload') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="file-field">
+        <label for="file">Audio or video file</label>
+        <input id="file" type="file" name="file" accept="{{ extensions }}" required aria-describedby="file-hint">
+        <small id="file-hint">MP4, MOV, MKV, WebM, MP3, WAV and more. Up to {{ upload_mib }} MiB.</small>
+      </div>
+      <div class="language-field">
+        <label for="language">Spoken language</label>
+        <select id="language" name="language">
+          {% for code, label in languages.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <button type="submit">Start transcription <span aria-hidden="true">↗</span></button>
+      <p id="upload-progress" class="upload-progress" role="status" hidden>Uploading your file. Keep this tab open.</p>
+    </form>
+  </section>
+  <section class="card results">
+    <div class="section-label">02 / DOWNLOAD</div>
+    <h2>Your transcriptions</h2>
+    {% if jobs %}
+    <ul id="jobs" class="jobs">
+      {% for job in jobs %}
+      <li data-job="{{ job.id }}" data-status="{{ job.status }}">
+        <span class="job-title">{{ job.name }} <small>{{ languages[job.language] }}</small></span>
+        <span class="job-status" role="status">{{ {'queued':'Queued','working':'Transcribing','ready':'Ready','failed':'Couldn’t transcribe'}[job.status] }}</span>
+        <a class="download" href="{{ url_for('download',jid=job.id) }}"{% if job.status != "ready" %} hidden{% endif %}>Download SRT <span aria-hidden="true">↓</span></a>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty"><span aria-hidden="true">[ ··· ]</span><p>No transcriptions yet.</p><small>Your next upload will appear here.</small></div>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
+{% endblock %}

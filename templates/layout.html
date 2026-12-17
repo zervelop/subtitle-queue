@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Subtitle Queue · Private transcription</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='jobs.js') }}" defer></script>
+</head>
+<body>
+  <header class="shell masthead">
+    <a class="brand" href="{{ url_for('home') }}"><span class="mark" aria-hidden="true">[•••]</span> Subtitle Queue</a>
+    {% if user %}<form action="{{ url_for('logout') }}" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="secondary">Sign out</button></form>{% endif %}
+  </header>
+  <main class="shell">{% block content %}{% endblock %}</main>
+  <footer class="shell footer"><strong>SUBTITLE QUEUE</strong><span>Only you can download your subtitles. {% if retention %}Results expire after {{ retention }} hours.{% endif %}</span></footer>
+</body>
+</html>

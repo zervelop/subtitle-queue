@@ -1,0 +1,4 @@
+{% extends "layout.html" %}
+{% block content %}
+<section class="card welcome error-page"><div class="section-label">SUBTITLE QUEUE</div><h1>Couldn’t continue<span>.</span></h1><p>{{ message }}</p><a href="{{ url_for('home') }}">← Back to Subtitle Queue</a></section>
+{% endblock %}

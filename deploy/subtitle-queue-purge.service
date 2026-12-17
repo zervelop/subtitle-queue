@@ -1,0 +1,17 @@
+[Unit]
+Description=Expire Subtitle Queue uploads and results
+
+[Service]
+Type=oneshot
+User=subtitle-queue
+Group=subtitle-queue
+WorkingDirectory=/opt/subtitle-queue
+EnvironmentFile=/etc/subtitle-queue/subtitle-queue.env
+ExecStart=/opt/subtitle-queue/.venv/bin/flask --app app:create_app purge
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=subtitle-queue
+StateDirectoryMode=0700
