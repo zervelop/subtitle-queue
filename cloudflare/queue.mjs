@@ -1,3 +1,4 @@
+import {validateTuning} from "./ui.mjs";
 import { DurableObject } from "cloudflare:workers";
 
 export const MAX_UPLOAD = 80 * 1024 * 1024;
@@ -119,6 +120,8 @@ export class SubtitleQueue extends DurableObject {
           PRIMARY KEY(id,kind,seq)
         ) WITHOUT ROWID;
       `);
+      const columns=this.#sql.exec("PRAGMA table_info(jobs)").toArray();
+      if(!columns.some(column=>column.name==="tuning")) this.#sql.exec("ALTER TABLE jobs ADD COLUMN tuning TEXT NOT NULL DEFAULT '{}'");
     });
   }
 
@@ -175,6 +178,8 @@ export class SubtitleQueue extends DurableObject {
     const size=options?.size;
     if(!body || !name || !Object.hasOwn(EXT,ext)) return empty(415);
     if(!LANG.has(language)) return empty(400);
+    let tuning;
+    try { tuning=JSON.stringify(validateTuning(options?.tuning??{})); } catch { return empty(400); }
     if(size!==undefined&&size!==null&&(!Number.isSafeInteger(size)||size<=0)) return empty(400);
     if(size>MAX_UPLOAD) return empty(413);
     const cap=size??MAX_UPLOAD,id=opaque(),now=Date.now();
@@ -184,8 +189,8 @@ export class SubtitleQueue extends DurableObject {
       const pending=this.#one(`SELECT COUNT(*) AS jobs FROM jobs
         WHERE status IN ('uploading','queued','working')`).jobs;
       if(usage.jobs>=MAX_JOBS||pending>=MAX_PENDING||usage.bytes+cap+MAX_SRT>MAX_TOTAL) return false;
-      this.#sql.exec(`INSERT INTO jobs(id,owner,name,ext,language,status,created,reserved)
-        VALUES (?,?,?,?,?,'uploading',?,?)`,id,owner,name,ext,language,now,cap+MAX_SRT);
+      this.#sql.exec(`INSERT INTO jobs(id,owner,name,ext,language,status,created,reserved,tuning)
+        VALUES (?,?,?,?,?,'uploading',?,?,?)`,id,owner,name,ext,language,now,cap+MAX_SRT,tuning);
       return true;
     });
     if(!reserved) return empty(429);
@@ -281,12 +286,12 @@ export class SubtitleQueue extends DurableObject {
       return this.#transaction(()=>{
         this.#sweep(now);
         if(this.#one("SELECT 1 FROM jobs WHERE status='working'")) return empty(204);
-        const job=this.#one("SELECT id,language FROM jobs WHERE status='queued' ORDER BY created,rowid LIMIT 1");
-        if(!job) return empty(204);
+        const job=this.#one("SELECT id,language,tuning FROM jobs WHERE status='queued' ORDER BY created,rowid LIMIT 1");
+        if(!job || (job.tuning!=="{}" && request.headers.get("X-Worker-Tuning")!=="1")) return empty(204);
         const lease=opaque()+opaque();
         this.#sql.exec(`UPDATE jobs SET status='working', attempts=attempts+1, lease=?, lease_end=?
           WHERE id=?`,lease,now+LEASE,job.id);
-        return json({...job,model:MODEL,lease});
+        return json({id:job.id,language:job.language,tuning:JSON.parse(job.tuning),model:MODEL,lease});
       });
     }
     const match=/^\/worker\/jobs\/([a-f0-9]{32})\/(input|complete|fail|heartbeat)$/.exec(path);

@@ -22,6 +22,53 @@ DEMUX = {".wav":"wav",".mp3":"mp3",".m4a":"mov",".mp4":"mov",".m4v":"mov",".mov"
          ".aac":"aac",".avi":"avi",".mpeg":"mpeg",".mpg":"mpeg"}
 CUE = re.compile(r"(?m)^\s*\d+\r?\n\d{2,}:\d{2}:\d{2},\d{3} --> \d{2,}:\d{2}:\d{2},\d{3}")
 
+
+TUNING_RULES = json.loads(r'''{"batched":["switch"],"hallucinations_list_off":["switch"],"v3_offsets_off":["switch"],"rehot":["switch"],"unmerged":["switch"],"sentence":["switch"],"standard":["switch"],"standard_asia":["switch"],"ff_fc":["switch"],"ff_lc":["switch"],"ff_invert":["switch"],"ff_mp3":["switch"],"ff_gate":["switch"],"ff_speechnorm":["switch"],"ff_loudnorm":["switch"],"ff_lowhighpass":["switch"],"suppress_blank":["bool"],"condition_on_previous_text":["bool"],"word_timestamps":["bool"],"highlight_words":["bool"],"vad_filter":["bool"],"multilingual":["bool"],"model_preload":["bool"],"ignore_dupe_prompt":["bool"],"reprompt":["bool"],"language_detection_threshold":["number",0,1],"temperature":["number",0,1],"no_speech_threshold":["number",0,1],"vad_threshold":["number",0,1],"prompt_reset_on_temperature":["number",0,1],"temperature_increment_on_fallback":["number",0,1],"max_initial_timestamp":["number",0,30],"max_gap":["number",0,30],"patience":["number",0,10],"length_penalty":["number",0,10],"compression_ratio_threshold":["number",0,10],"repetition_penalty":["number",0.1,10],"logprob_threshold":["number",-30,0],"hallucination_silence_threshold":["number",0,120],"language_detection_segments":["int",1,10],"best_of":["int",1,10],"beam_size":["int",1,10],"no_repeat_ngram_size":["int",0,20],"max_comma":["int",0,20],"threads":["int",1,16],"diarize_threads":["int",1,16],"vad_min_speech_duration_ms":["int",0,60000],"vad_min_silence_duration_ms":["int",0,60000],"vad_speech_pad_ms":["int",0,60000],"vad_max_speech_duration_s":["int",1,120],"chunk_length":["int",1,120],"max_new_tokens":["int",1,448],"batch_size":["int",1,16],"num_speakers":["int",1,16],"min_speakers":["int",1,16],"max_speakers":["int",1,16],"max_line_width":["int",10,160],"max_line_count":["int",1,8],"ff_track":["int",1,6],"ff_fftdn":["int",0,97],"ff_tempo":["number",0.5,2],"task":["enum",["transcribe","translate"]],"compute_type":["enum",["float16","int8_float16","float32"]],"vad_method":["enum",["silero_v4_fw","silero_v5_fw","silero_v3","silero_v4","silero_v5","auditok","webrtc"]],"vad_window_size_samples":["enum",["512","1024","1536"]],"hallucination_silence_th_temp":["enum",["0.0","0.2","0.5","0.8","1.0"]],"prompt_reset_on_no_end":["enum",["0","1","2"]],"one_word":["enum",["0","1","2"]],"japanese":["enum",["blend","kanji","hiragana","katakana"]],"max_comma_cent":["enum",["20","30","40","50","60","70","80","90","100"]],"min_dist_to_end":["enum",["0","4","5","6","7","8","9","10","11","12"]],"initial_prompt":["text",300],"prefix":["text",300],"hotwords":["text",300],"prepend_punctuations":["text",40],"append_punctuations":["text",40],"suppress_tokens":["csv","-?\\d{1,5}(?:,-?\\d{1,5}){0,39}"],"clip_timestamps":["csv","\\d{1,5}(?:\\.\\d{1,3})?(?:,\\d{1,5}(?:\\.\\d{1,3})?){0,31}"]}''')
+
+def validate_tuning(settings):
+    if type(settings) is not dict or len(settings) > 80:
+        raise ValueError("Invalid engine settings")
+    encoded = urllib.parse.quote(json.dumps(settings, ensure_ascii=False, separators=(",", ":")), safe="~!*'()-._")
+    if len(encoded) > 4096:
+        raise ValueError("Engine settings too large")
+    for key, value in settings.items():
+        rule = TUNING_RULES.get(key)
+        if rule is None:
+            raise ValueError("Unsupported engine setting")
+        kind, *limits = rule
+        if kind == "switch":
+            ok = value is True
+        elif kind == "bool":
+            ok = type(value) is bool
+        elif kind == "enum":
+            ok = type(value) is str and value in limits[0]
+        elif kind == "text":
+            ok = (type(value) is str and 1 <= len(value.encode("utf-16-le")) // 2 <= limits[0]
+                  and not re.search(r"[\x00-\x1f\x7f]", value))
+        elif kind == "csv":
+            ok = type(value) is str and len(value) <= 260 and bool(re.fullmatch(limits[0], value, flags=re.ASCII))
+        else:
+            ok = (type(value) in (int, float) and limits[0] <= value <= limits[1]
+                  and (kind != "int" or int(value) == value))
+        if not ok:
+            raise ValueError("Invalid engine setting")
+    if settings.get("standard") and settings.get("standard_asia"):
+        raise ValueError("Choose one subtitle preset")
+    return settings
+
+def tuning_args(settings):
+    result = []
+    for key, value in validate_tuning(settings).items():
+        if key in ("ff_track", "task", "compute_type"):
+            continue
+        flag = "--" + key
+        if TUNING_RULES[key][0] == "switch":
+            result.append(flag)
+        else:
+            result.append(flag + "=" + str(value))
+    return result
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -40,6 +87,8 @@ class Client:
 
     def req(self, path, *, method="GET", data=None, lease=None, content_type=None):
         h = {"Authorization": "Bearer " + self.token, "User-Agent": "SubtitleQueueWorker/1.0"}
+        if path == "/worker/claim":
+            h["X-Worker-Tuning"] = "1"
         if lease:
             h["X-Job-Lease"] = lease
         if content_type:
@@ -60,14 +109,17 @@ def job_fields(job):
         raise ValueError("Invalid job settings")
     return "/worker/jobs/" + id_, language, lease
 
-def cmd(exe, source, dest, model_dir, language):
+def cmd(exe, source, dest, model_dir, language, tuning=None):
+    settings = validate_tuning({} if tuning is None else tuning)
+    language_args = [] if language == "auto" else ["--language",language]
     return [str(exe),str(source),"--model","large-v3","--model_dir",str(model_dir),
-            "--language",language,"--task","transcribe","--device","cuda","--compute_type","float16",
-            "--output_format","srt","--output_dir",str(dest)]
+            *language_args,"--task",settings.get("task","transcribe"),
+            "--device","cuda","--compute_type",settings.get("compute_type","float16"),
+            "--output_format","srt","--output_dir",str(dest),*tuning_args(settings)]
 
-def transcribe(exe, source, dest, model_dir, language, abort, smoke=False):
+def transcribe(exe, source, dest, model_dir, language, abort, smoke=False, tuning=None):
     env = {k:v for k,v in os.environ.items() if not k.startswith("TRANSCRIBE_")}
-    with subprocess.Popen(cmd(exe,source,dest,model_dir,language),cwd=exe.parent,
+    with subprocess.Popen(cmd(exe,source,dest,model_dir,language,tuning),cwd=exe.parent,
                           env=env, stdin=subprocess.DEVNULL, stdout=None if smoke else subprocess.DEVNULL,
                           stderr=None if smoke else subprocess.DEVNULL,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if not smoke else 0) as proc:
@@ -86,11 +138,11 @@ def transcribe(exe, source, dest, model_dir, language, abort, smoke=False):
         raise RuntimeError("Engine did not return a timestamped subtitle")
     return srt.encode("utf-8")
 
-def normalize(ffmpeg, source, dest, abort):
+def normalize(ffmpeg, source, dest, abort, track=1):
     """Force a local, non-playlist demuxer before passing normalized audio to XXL."""
     command = [str(ffmpeg),"-hide_banner","-loglevel","error","-nostdin",
                "-protocol_whitelist","file,pipe","-f",DEMUX[source.suffix],"-i",str(source),
-               "-map","0:a:0","-vn","-sn","-dn","-t","14401","-ac","1","-ar","16000",
+               "-map",f"0:a:{track-1}","-vn","-sn","-dn","-t","14401","-ac","1","-ar","16000",
                "-c:a","pcm_s16le","-f","wav",str(dest)]
     with subprocess.Popen(command,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
                           stderr=subprocess.DEVNULL,
@@ -150,9 +202,10 @@ def process(client, job, exe, model_dir, spool, ffmpeg):
                         f.write(chunk)
             if abort.is_set():
                 return
+            tuning = validate_tuning(job.get("tuning", {}))
             wav = root/'normalized.wav'
-            normalize(ffmpeg, source, wav, abort)
-            srt = transcribe(exe, wav, out, model_dir, language, abort)
+            normalize(ffmpeg, source, wav, abort, tuning.get("ff_track", 1))
+            srt = transcribe(exe, wav, out, model_dir, language, abort, tuning=tuning)
             if not abort.is_set():
                 with client.req(base+"/complete", data=srt, method="POST", lease=lease,content_type="application/x-subrip"):
                     pass

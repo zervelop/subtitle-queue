@@ -1,5 +1,5 @@
 import {setup,userSession,makeLogin,finishLogin,workerAllowed,hasWorkerVerifier,sessionName,loginName,cookie} from "./auth.mjs";
-import {html,page,languages,uiScript} from "./ui.mjs";
+import {html,page,languages,uiScript,tuningFromHeader} from "./ui.mjs";
 import {style} from "./style.mjs";
 export {SubtitleQueue} from "./queue.mjs";
 
@@ -90,7 +90,10 @@ async function route(req,env) {
     name=name.split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g,"").trim().slice(-160);
     if(!languages.has(language)||!req.body) return text("Invalid upload",400);
     if(!media.test(name)) return text("Unsupported media",415);
-    return queue.upload(owner,{name,language,size},req.body);
+    let tuning;
+    try { tuning=tuningFromHeader(req.headers.get("X-Engine-Tuning")); }
+    catch { return text("Invalid engine settings",400); }
+    return queue.upload(owner,{name,language,size,tuning},req.body);
   }
   return text("Not found",404);
 }
