@@ -3,20 +3,18 @@ export const languages = new Set(Object.keys(label));
 const show = {queued:"Queued",working:"Transcribing",ready:"Ready",failed:"Couldn’t transcribe",uploading:"Receiving"};
 const escape = x=>String(x??"").replace(/[&<>"']/g,k=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[k]));
 export function html(inner, signedIn=false) {
- return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Subtitle Queue</title><link rel="stylesheet" href="/style.css"><script defer src="/ui.js"></script></head><body><header class="bar"><div class="shell bar-inner"><a class="brand" href="/"><span class="mark" aria-hidden="true">[•••]</span> Subtitle Queue</a>'+
-   (signedIn?'<form action="/logout" method="post"><button class="quiet" type="submit">Sign out</button></form>':'<span class="tag">INVITE ONLY</span>')+
-   '</div></header><main class="shell"><section class="intro"><div class="eyebrow"><span class="light"></span> PRIVATE TRANSCRIPTION</div><h1>From audio<br>to subtitles<span>.</span></h1><p>Upload a recording or video. Get an SRT file you can open in Subtitle Edit or your favourite video player.</p></section>'+inner+
-   '</main><footer class="shell footer">Subtitle Queue <span>Results expire after 24 hours.</span></footer></body></html>';
+ const header = signedIn ? '<header class="bar"><div class="shell bar-inner"><a class="brand" href="/"><span class="mark" aria-hidden="true">[•••]</span> Subtitle Queue</a><form action="/logout" method="post"><button class="quiet" type="submit">Sign out</button></form></div></header>' : '';
+ return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Subtitle Queue</title><link rel="stylesheet" href="/style.css"><script defer src="/ui.js"></script></head><body class="'+(signedIn?'app':'signin')+'">'+header+'<main class="shell app-main" aria-label="Subtitle Queue">'+inner+'</main></body></html>';
 }
 export function page({signedIn,configured,canUpload,jobs=[]}) {
- if(!signedIn) return html('<section class="card welcome"><h2>Enter Subtitle Queue</h2><p>'+
-   (configured?'Use your Pocket ID passkey to sign in.':'Pocket ID setup is pending. Uploads and downloads are locked.')+
-   '</p>'+(configured?'<form action="/login" method="post"><button type="submit">Sign in with Pocket ID ↗</button></form>':'')+'</section>');
- return html('<div class="workspace"><section class="card"><div class="section-label">01 / UPLOAD</div><h2>New transcription</h2>'+
+ if(!signedIn) return html(configured
+   ? '<form class="card login-card" action="/login" method="post"><button type="submit">Login</button></form>'
+   : '<section class="card welcome" role="status"><p>Login is temporarily unavailable.</p></section>');
+ return html('<div class="workspace"><section class="card" aria-labelledby="upload-heading"><h2 id="upload-heading">New transcription</h2>'+
  (canUpload?'<form id="upload"><div class="file-field"><label for="file">Audio or video file</label><input id="file" type="file" accept=".mp4,.m4a,.mov,.mkv,.webm,.mp3,.wav,.ogg,.opus,.flac" required><small>Up to 80 MiB per file. Everyone with access can see the filename and download the finished SRT.</small></div><div class="language-field"><label for="language">Spoken language</label><select id="language">'+Object.entries(label).map(([v,k])=>'<option value="'+v+'">'+k+'</option>').join('')+
- '</select></div><button type="submit">Start transcription ↗</button><p id="upload-progress" class="upload-progress" role="status" hidden></p></form>':'<p>Uploads are paused until the Windows worker is configured.</p>')+
- '</section><section class="card results"><div class="section-label">02 / DOWNLOAD</div><h2>Shared transcriptions</h2>'+
- (jobs.length?'<ul id="jobs" class="jobs">'+jobs.map(j=>'<li data-job="'+escape(j.id)+'" data-status="'+escape(j.status)+'"><span class="job-title">'+escape(j.name)+' <small>'+escape(label[j.language])+'</small></span><span class="job-status" role="status">'+escape(show[j.status]||"Pending")+'</span><a class="download" href="/jobs/'+encodeURIComponent(j.id)+'/download"'+(j.status==="ready"?'':' hidden')+'>Download SRT ↓</a></li>').join('')+'</ul>':'<div class="empty"><span aria-hidden="true">[ ··· ]</span><p>No transcriptions yet. Jobs run one at a time.</p></div>')+
+ '</select></div><button type="submit">Add to queue</button><p id="upload-progress" class="upload-progress" role="status" hidden></p></form>':'<p>Uploads are paused until the Windows worker is configured.</p>')+
+ '</section><section class="card results" aria-labelledby="queue-heading"><h2 id="queue-heading">Shared queue</h2><p class="queue-note">One job at a time. Results expire after 24 hours.</p>'+
+ (jobs.length?'<ul id="jobs" class="jobs">'+jobs.map(j=>'<li data-job="'+escape(j.id)+'" data-status="'+escape(j.status)+'"><span class="job-title">'+escape(j.name)+' <small>'+escape(label[j.language])+'</small></span><span class="job-status" role="status">'+escape(show[j.status]||"Pending")+'</span><a class="download" href="/jobs/'+encodeURIComponent(j.id)+'/download"'+(j.status==="ready"?'':' hidden')+'>Download SRT ↓</a></li>').join('')+'</ul>':'<div class="empty"><p>No transcriptions yet.</p></div>')+
  '</section></div>',true);
 }
 export const uiScript = `
