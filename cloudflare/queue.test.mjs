@@ -75,3 +75,19 @@ test("storage admits by total incl result reservations",async()=>{
   assert.equal((await upload(mf,"group-member-b",40)).status,429);
  }finally{await mf.dispose();}
 });
+
+test("tuning arrives intact only at a tuning-aware worker",async()=>{
+ const mf=await makeRuntime();
+ try{
+  const options={beam_size:6,word_timestamps:false,ff_track:2};
+  const submit=async(o)=>mf.dispatchFetch(origin+"/jobs",{method:"POST",
+   headers:{Cookie:session("member"),Origin:origin,"X-Media-Name":"Sample.wav","X-Media-Size":"1024","X-Media-Language":"en",
+    "X-Engine-Tuning":encodeURIComponent(JSON.stringify(o)),"Content-Type":"application/octet-stream"},body:mediaBuffer(1024)});
+  assert.equal((await submit({output_dir:"elsewhere"})).status,400);
+  assert.equal((await submit(options)).status,201);
+  assert.equal((await claim(mf)).status,204);
+  const v=await mf.dispatchFetch(origin+"/worker/claim",{method:"POST",headers:{Authorization:"Bearer "+token,"X-Worker-Tuning":"1"}});
+  assert.equal(v.status,200);
+  assert.deepEqual((await v.json()).tuning,options);
+ }finally{await mf.dispose();}
+});
