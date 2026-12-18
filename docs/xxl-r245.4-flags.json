@@ -1,0 +1,750 @@
+{
+  "engine": "Faster-Whisper-XXL",
+  "version": "r245.4",
+  "source": "Installed Windows executable --help",
+  "status": "inventory only; no flag is enabled for web jobs by this file",
+  "flags": [
+    {
+      "flag": "--help",
+      "aliases": [
+        "-h"
+      ],
+      "arguments": "show this help message and exit",
+      "group": "Local diagnostics"
+    },
+    {
+      "flag": "--model",
+      "aliases": [
+        "-m"
+      ],
+      "arguments": "MODEL",
+      "group": "Model and compute"
+    },
+    {
+      "flag": "--model_dir",
+      "aliases": [],
+      "arguments": "MODEL_DIR",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--device",
+      "aliases": [
+        "-d"
+      ],
+      "arguments": "DEVICE",
+      "group": "Model and compute"
+    },
+    {
+      "flag": "--output_dir",
+      "aliases": [
+        "-o"
+      ],
+      "arguments": "OUTPUT_DIR",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--output_format",
+      "aliases": [
+        "-f"
+      ],
+      "arguments": "[{json,lrc,txt,text,vtt,srt,tsv,all} ...]",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--compute_type",
+      "aliases": [
+        "-ct"
+      ],
+      "arguments": "{default,auto,int8,int8_float16,int8_float32,int8_bfloat16,int16,float16,float32,bfloat16}",
+      "group": "Model and compute"
+    },
+    {
+      "flag": "--verbose",
+      "aliases": [
+        "-v"
+      ],
+      "arguments": "VERBOSE",
+      "group": "Local diagnostics"
+    },
+    {
+      "flag": "--task",
+      "aliases": [],
+      "arguments": "{transcribe,translate}",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--language",
+      "aliases": [
+        "-l"
+      ],
+      "arguments": "{af,am,ar,as,az,ba,be,bg,bn,bo,br,bs,ca,cs,cy,da,de,el,en,es,et,eu,fa,fi,fo,fr,gl,gu,ha,haw,he,hi,hr,ht,hu,hy,id,is,it,ja,jw,ka,kk,km,kn,ko,la,lb,ln,lo,lt,lv,mg,mi,mk,ml,mn,mr,ms,mt,my,ne,nl,nn,no,oc,pa,pl,ps,pt,ro,ru,sa,sd,si,sk,sl,sn,so,sq,sr,su,sv,sw,ta,te,tg,th,tk,tl,tr,tt,uk,ur,uz,vi,yi,yo,yue,zh,Afrikaans,Albanian,Amharic,Arabic,Armenian,Assamese,Azerbaijani,Bashkir,Basque,Belarusian,Bengali,Bosnian,Breton,Bulgarian,Burmese,Cantonese,Castilian,Catalan,Chinese,Croatian,Czech,Danish,Dutch,English,Estonian,Faroese,Finnish,Flemish,French,Galician,Georgian,German,Greek,Gujarati,Haitian,Haitian Creole,Hausa,Hawaiian,Hebrew,Hindi,Hungarian,Icelandic,Indonesian,Italian,Japanese,Javanese,Kannada,Kazakh,Khmer,Korean,Lao,Latin,Latvian,Letzeburgesch,Lingala,Lithuanian,Luxembourgish,Macedonian,Malagasy,Malay,Malayalam,Maltese,Mandarin,Maori,Marathi,Moldavian,Moldovan,Mongolian,Myanmar,Nepali,Norwegian,Nynorsk,Occitan,Panjabi,Pashto,Persian,Polish,Portuguese,Punjabi,Pushto,Romanian,Russian,Sanskrit,Serbian,Shona,Sindhi,Sinhala,Sinhalese,Slovak,Slovenian,Somali,Spanish,Sundanese,Swahili,Swedish,Tagalog,Tajik,Tamil,Tatar,Telugu,Thai,Tibetan,Turkish,Turkmen,Ukrainian,Urdu,Uzbek,Valencian,Vietnamese,Welsh,Yiddish,Yoruba}",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--language_detection_threshold",
+      "aliases": [
+        "-ldt"
+      ],
+      "arguments": "LANGUAGE_DETECTION_THRESHOLD",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--language_detection_segments",
+      "aliases": [
+        "-lds"
+      ],
+      "arguments": "LANGUAGE_DETECTION_SEGMENTS",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--temperature",
+      "aliases": [],
+      "arguments": "TEMPERATURE",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--best_of",
+      "aliases": [
+        "-bo"
+      ],
+      "arguments": "BEST_OF",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--beam_size",
+      "aliases": [
+        "-bs"
+      ],
+      "arguments": "BEAM_SIZE",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--patience",
+      "aliases": [
+        "-p"
+      ],
+      "arguments": "PATIENCE",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--length_penalty",
+      "aliases": [],
+      "arguments": "LENGTH_PENALTY",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--repetition_penalty",
+      "aliases": [],
+      "arguments": "REPETITION_PENALTY",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--no_repeat_ngram_size",
+      "aliases": [],
+      "arguments": "NO_REPEAT_NGRAM_SIZE",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--suppress_blank",
+      "aliases": [],
+      "arguments": "SUPPRESS_BLANK",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--suppress_tokens",
+      "aliases": [],
+      "arguments": "SUPPRESS_TOKENS",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--initial_prompt",
+      "aliases": [
+        "-prompt"
+      ],
+      "arguments": "INITIAL_PROMPT",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--prefix",
+      "aliases": [],
+      "arguments": "PREFIX       Optional text to provide as a prefix for the first",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--condition_on_previous_text",
+      "aliases": [
+        "-condition"
+      ],
+      "arguments": "CONDITION_ON_PREVIOUS_TEXT",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--prompt_reset_on_temperature",
+      "aliases": [],
+      "arguments": "PROMPT_RESET_ON_TEMPERATURE",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--without_timestamps",
+      "aliases": [],
+      "arguments": "WITHOUT_TIMESTAMPS",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--max_initial_timestamp",
+      "aliases": [],
+      "arguments": "MAX_INITIAL_TIMESTAMP",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--temperature_increment_on_fallback",
+      "aliases": [
+        "-fallback"
+      ],
+      "arguments": "TEMPERATURE_INCREMENT_ON_FALLBACK",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--compression_ratio_threshold",
+      "aliases": [],
+      "arguments": "COMPRESSION_RATIO_THRESHOLD",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--logprob_threshold",
+      "aliases": [],
+      "arguments": "LOGPROB_THRESHOLD",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--no_speech_threshold",
+      "aliases": [],
+      "arguments": "NO_SPEECH_THRESHOLD",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--word_timestamps",
+      "aliases": [
+        "-wt"
+      ],
+      "arguments": "WORD_TIMESTAMPS",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--highlight_words",
+      "aliases": [
+        "-hw"
+      ],
+      "arguments": "HIGHLIGHT_WORDS",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--prepend_punctuations",
+      "aliases": [],
+      "arguments": "PREPEND_PUNCTUATIONS",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--append_punctuations",
+      "aliases": [],
+      "arguments": "APPEND_PUNCTUATIONS",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--threads",
+      "aliases": [],
+      "arguments": "THREADS     Number of threads used for CPU inference; By default",
+      "group": "Model and compute"
+    },
+    {
+      "flag": "--version",
+      "aliases": [],
+      "arguments": "Show Faster-Whisper's version number",
+      "group": "Local diagnostics"
+    },
+    {
+      "flag": "--vad_filter",
+      "aliases": [
+        "-vad"
+      ],
+      "arguments": "VAD_FILTER",
+      "group": "Speech detection"
+    },
+    {
+      "flag": "--vad_threshold",
+      "aliases": [],
+      "arguments": "VAD_THRESHOLD",
+      "group": "Speech detection"
+    },
+    {
+      "flag": "--vad_min_speech_duration_ms",
+      "aliases": [],
+      "arguments": "VAD_MIN_SPEECH_DURATION_MS",
+      "group": "Speech detection"
+    },
+    {
+      "flag": "--vad_max_speech_duration_s",
+      "aliases": [],
+      "arguments": "VAD_MAX_SPEECH_DURATION_S",
+      "group": "Speech detection"
+    },
+    {
+      "flag": "--vad_min_silence_duration_ms",
+      "aliases": [],
+      "arguments": "VAD_MIN_SILENCE_DURATION_MS",
+      "group": "Speech detection"
+    },
+    {
+      "flag": "--vad_speech_pad_ms",
+      "aliases": [],
+      "arguments": "VAD_SPEECH_PAD_MS",
+      "group": "Speech detection"
+    },
+    {
+      "flag": "--vad_window_size_samples",
+      "aliases": [],
+      "arguments": "VAD_WINDOW_SIZE_SAMPLES",
+      "group": "Speech detection"
+    },
+    {
+      "flag": "--vad_method",
+      "aliases": [],
+      "arguments": "{silero_v4_fw,silero_v5_fw,silero_v3,silero_v4,silero_v5,pyannote_v3,pyannote_onnx_v3,auditok,webrtc}",
+      "group": "Speech detection"
+    },
+    {
+      "flag": "--vad_dump",
+      "aliases": [],
+      "arguments": "Dumps VAD timings to a subtitle file for inspection.",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--vad_dump_aud",
+      "aliases": [],
+      "arguments": "Additional arg for --vad_dump, collected chunks as",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--vad_device",
+      "aliases": [],
+      "arguments": "VAD_DEVICE",
+      "group": "Model and compute"
+    },
+    {
+      "flag": "--hallucination_silence_threshold",
+      "aliases": [
+        "-hst"
+      ],
+      "arguments": "HALLUCINATION_SILENCE_THRESHOLD",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--hallucination_silence_th_temp",
+      "aliases": [
+        "-hst_temp"
+      ],
+      "arguments": "{0.0,0.2,0.5,0.8,1.0}",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--clip_timestamps",
+      "aliases": [
+        "-clip"
+      ],
+      "arguments": "CLIP_TIMESTAMPS",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--max_new_tokens",
+      "aliases": [],
+      "arguments": "MAX_NEW_TOKENS",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--chunk_length",
+      "aliases": [],
+      "arguments": "CHUNK_LENGTH",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--hotwords",
+      "aliases": [],
+      "arguments": "HOTWORDS   Pass hint words/phrases to the model. Similar as",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--batched",
+      "aliases": [],
+      "arguments": "Enables batched inference mode - transcribes audio in",
+      "group": "Model and compute"
+    },
+    {
+      "flag": "--batch_size",
+      "aliases": [],
+      "arguments": "BATCH_SIZE",
+      "group": "Model and compute"
+    },
+    {
+      "flag": "--multilingual",
+      "aliases": [],
+      "arguments": "MULTILINGUAL",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--model_preload",
+      "aliases": [],
+      "arguments": "MODEL_PRELOAD",
+      "group": "Model and compute"
+    },
+    {
+      "flag": "--batch_recursive",
+      "aliases": [
+        "-br"
+      ],
+      "arguments": "",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--beep_off",
+      "aliases": [],
+      "arguments": "Disables the beep sound when operation is finished.",
+      "group": "Local diagnostics"
+    },
+    {
+      "flag": "--skip",
+      "aliases": [],
+      "arguments": "Skips media file if subtitle exists. Works if input is",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--checkcuda",
+      "aliases": [
+        "-cc"
+      ],
+      "arguments": "",
+      "group": "Local diagnostics"
+    },
+    {
+      "flag": "--print_progress",
+      "aliases": [
+        "-pp"
+      ],
+      "arguments": "",
+      "group": "Local diagnostics"
+    },
+    {
+      "flag": "--postfix",
+      "aliases": [],
+      "arguments": "Adds language as a postfix to subtitle's filename.",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--check_files",
+      "aliases": [],
+      "arguments": "Checks input files for errors before passing all them",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--alt_writer_off",
+      "aliases": [],
+      "arguments": "(For dev experiments) Forcefully disables alternative",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--ignore_dupe_prompt",
+      "aliases": [
+        "-idp"
+      ],
+      "arguments": "IGNORE_DUPE_PROMPT",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--hallucinations_list_off",
+      "aliases": [],
+      "arguments": "",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--v3_offsets_off",
+      "aliases": [],
+      "arguments": "Disables custom offsets to the defaults of pseudo-vad",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--reprompt",
+      "aliases": [],
+      "arguments": "REPROMPT, --carry_initial_prompt REPROMPT",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--prompt_reset_on_no_end",
+      "aliases": [],
+      "arguments": "{0,1,2}",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--rehot",
+      "aliases": [],
+      "arguments": "For Dev experiments. Just to transfer the auto prompt",
+      "group": "Language and decoding"
+    },
+    {
+      "flag": "--unmerged",
+      "aliases": [],
+      "arguments": "Experimental arg for batched inference. Runs unmerged",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--japanese",
+      "aliases": [
+        "-ja"
+      ],
+      "arguments": "{blend,kanji,hiragana,katakana}",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--one_word",
+      "aliases": [],
+      "arguments": "{0,1,2}    0) Disabled. 1) Outputs srt and vtt subtitles with one",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--sentence",
+      "aliases": [],
+      "arguments": "Enables splitting lines to sentences. Every sentence",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--standard",
+      "aliases": [],
+      "arguments": "Quick hardcoded preset to split lines in standard way:",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--standard_asia",
+      "aliases": [],
+      "arguments": "Quick hardcoded preset to split lines in standard way",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--max_comma",
+      "aliases": [],
+      "arguments": "MAX_COMMA",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--max_comma_cent",
+      "aliases": [],
+      "arguments": "{20,30,40,50,60,70,80,90,100}",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--max_gap",
+      "aliases": [],
+      "arguments": "MAX_GAP     (requires --sentence) Threshold for a gap length in",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--max_line_width",
+      "aliases": [],
+      "arguments": "MAX_LINE_WIDTH",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--max_line_count",
+      "aliases": [],
+      "arguments": "MAX_LINE_COUNT",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--min_dist_to_end",
+      "aliases": [],
+      "arguments": "{0,4,5,6,7,8,9,10,11,12}",
+      "group": "Subtitle formatting"
+    },
+    {
+      "flag": "--ff_dump",
+      "aliases": [],
+      "arguments": "Dumps pre-processed audio by the filters to the",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--ff_track",
+      "aliases": [],
+      "arguments": "{1,2,3,4,5,6}",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_fc",
+      "aliases": [],
+      "arguments": "Selects only front-center channel (FC) to process.",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_lc",
+      "aliases": [],
+      "arguments": "Selects only a left channel to process. Useful if",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_invert",
+      "aliases": [],
+      "arguments": "Inverts polarity a left channel and mix audio to mono,",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_mp3",
+      "aliases": [],
+      "arguments": "Audio filter: Conversion to MP3 and back. (default:",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_sync",
+      "aliases": [],
+      "arguments": "Audio filter: Stretch/squeeze samples to the given",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_rnndn_sh",
+      "aliases": [],
+      "arguments": "Audio filter: Suppress non-speech with GregorR's SH",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_rnndn_xiph",
+      "aliases": [],
+      "arguments": "Audio filter: Suppress non-speech with Xiph's original",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_fftdn",
+      "aliases": [],
+      "arguments": "[0 - 97]   Audio filter: General denoise with Fast Fourier",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_tempo",
+      "aliases": [],
+      "arguments": "[0.5 - 2.0]",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_gate",
+      "aliases": [],
+      "arguments": "Audio filter: Reduce lower parts of a signal.",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_speechnorm",
+      "aliases": [],
+      "arguments": "Audio filter: Extreme and fast speech amplification.",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_loudnorm",
+      "aliases": [],
+      "arguments": "Audio filter: EBU R128 loudness normalization.",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_silence_suppress",
+      "aliases": [],
+      "arguments": "noise duration",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_lowhighpass",
+      "aliases": [],
+      "arguments": "Audio filter: Pass 50Hz - 7800 band. sinc + afir.",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--ff_vocal_extract",
+      "aliases": [
+        "-ff_voc"
+      ],
+      "arguments": "{mdx_kim2}",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--mdx_chunk",
+      "aliases": [],
+      "arguments": "MDX_CHUNK",
+      "group": "Audio processing"
+    },
+    {
+      "flag": "--voc_device",
+      "aliases": [],
+      "arguments": "VOC_DEVICE",
+      "group": "Model and compute"
+    },
+    {
+      "flag": "--diarize",
+      "aliases": [],
+      "arguments": "{pyannote_v3.0,pyannote_v3.1,reverb_v1,reverb_v2}",
+      "group": "Speaker detection"
+    },
+    {
+      "flag": "--diarize_device",
+      "aliases": [],
+      "arguments": "DIARIZE_DEVICE",
+      "group": "Model and compute"
+    },
+    {
+      "flag": "--diarize_threads",
+      "aliases": [],
+      "arguments": "DIARIZE_THREADS",
+      "group": "Model and compute"
+    },
+    {
+      "flag": "--diarize_dump",
+      "aliases": [],
+      "arguments": "Dump diarization output to a file. Note: No need to",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--speaker",
+      "aliases": [],
+      "arguments": "SPEAKER     Diarization: To replace 'SPEAKER' string with your own",
+      "group": "Speaker detection"
+    },
+    {
+      "flag": "--num_speakers",
+      "aliases": [],
+      "arguments": "NUM_SPEAKERS",
+      "group": "Speaker detection"
+    },
+    {
+      "flag": "--min_speakers",
+      "aliases": [],
+      "arguments": "MIN_SPEAKERS",
+      "group": "Speaker detection"
+    },
+    {
+      "flag": "--max_speakers",
+      "aliases": [],
+      "arguments": "MAX_SPEAKERS",
+      "group": "Speaker detection"
+    },
+    {
+      "flag": "--diarize_ff",
+      "aliases": [],
+      "arguments": "DIARIZE_FF",
+      "group": "Speaker detection"
+    },
+    {
+      "flag": "--return_embeddings",
+      "aliases": [
+        "-embeddings"
+      ],
+      "arguments": "",
+      "group": "Service-controlled"
+    },
+    {
+      "flag": "--diarize_only",
+      "aliases": [],
+      "arguments": "Use if you want to do diarizations without",
+      "group": "Service-controlled"
+    }
+  ]
+}
