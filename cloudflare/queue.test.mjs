@@ -13,7 +13,7 @@ const makeRuntime=async(overrides={})=>{
  const mods=modules.map(m=>m.path==="queue.mjs"&&overrides.lowStorage?
   {...m,contents:m.contents.replace("384 * 1024 * 1024","8 * 1024 * 1024 + 90")} : m);
  return new Miniflare({
-   modules:mods,compatibilityDate:"2026-12-17",
+   modules:mods,compatibilityDate:process.env.SQ_TEST_COMPAT_DATE || "2026-12-17",
    durableObjects:{QUEUE:{className:"SubtitleQueue",useSQLite:true}},
    bindings:{SUBTITLE_QUEUE_OIDC_ISSUER:issuer,SUBTITLE_QUEUE_OIDC_CLIENT_ID:"test-client",
      SUBTITLE_QUEUE_OIDC_CLIENT_SECRET:"fake-test-secret",SUBTITLE_QUEUE_OIDC_GROUP:"subtitle-queue",
@@ -89,5 +89,28 @@ test("tuning arrives intact only at a tuning-aware worker",async()=>{
   const v=await mf.dispatchFetch(origin+"/worker/claim",{method:"POST",headers:{Authorization:"Bearer "+token,"X-Worker-Tuning":"1"}});
   assert.equal(v.status,200);
   assert.deepEqual((await v.json()).tuning,options);
+ }finally{await mf.dispose();}
+});
+
+test("post-processing is opt-in and requires a compatible worker",async()=>{
+ const mf=await makeRuntime();
+ try{
+  const opts={split_long:true,max_chars:38,fix_short_duration:true,min_duration_ms:800};
+  const submit=options=>mf.dispatchFetch(origin+"/jobs",{method:"POST",
+    headers:{Cookie:session("member"),Origin:origin,"X-Media-Name":"Sample.wav","X-Media-Size":"1024","X-Media-Language":"en",
+      "X-Post-Processing":encodeURIComponent(JSON.stringify(options)),"Content-Type":"application/octet-stream"},body:mediaBuffer(1024)});
+  const postClaim=()=>mf.dispatchFetch(origin+"/worker/claim",{method:"POST",
+    headers:{Authorization:"Bearer "+token,"X-Worker-Tuning":"1","X-Worker-Post-Processing":"1"}});
+  const view=async()=> (await jobRequest(mf,"member","/")).text();
+  assert.doesNotMatch(await view(),/data-post="split_long"/);
+  assert.equal((await submit(opts)).status,503);
+  assert.equal((await postClaim()).status,204);
+  assert.match(await view(),/data-post="split_long"/);
+  assert.equal((await submit({max_chars:38})).status,400);
+  assert.equal((await submit(opts)).status,201);
+  assert.equal((await claim(mf)).status,204);
+  const leased=await postClaim();
+  assert.equal(leased.status,200);
+  assert.deepEqual((await leased.json()).postProcessing,opts);
  }finally{await mf.dispose();}
 });

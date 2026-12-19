@@ -51,20 +51,65 @@ function tuningPanel() {
  }).join('')+'</div></details>').join('');
  return '<details class="advanced"><summary>Advanced engine tuning</summary><small>Leave a setting blank to keep the default for this queue.</small>'+groups+'</details>';
 }
-export function page({signedIn,configured,canUpload,jobs=[]}) {
+
+const postFlags={
+ merge_short:"Merge short cues", split_long:"Split long lines", fix_short_duration:"Extend short cues",
+ fix_casing:"Capitalize sentence starts", add_periods:"Add periods before long pauses",
+ remove_non_speech:"Remove bracketed sound cues", remove_repeated:"Remove consecutive duplicate cues"
+};
+const postLimits={
+ max_chars:["Characters per line",16,80,42,["merge_short","split_long"]],
+ min_duration_ms:["Minimum cue duration (ms)",300,4000,1000,["fix_short_duration"]],
+ gap_ms:["Gap between cues (ms)",0,250,24,["split_long","fix_short_duration"]]
+};
+export function validatePostProcessing(value) {
+ if(!value || Object.getPrototypeOf(value)!==Object.prototype) throw Error("Invalid post-processing settings");
+ const clean={};
+ for(const [key,val] of Object.entries(value)){
+  if(Object.hasOwn(postFlags,key)&&val===true) clean[key]=true;
+  else if(Object.hasOwn(postLimits,key)){
+   const [,min,max,,needs]=postLimits[key];
+   if(!Number.isInteger(val)||val<min||val>max||!needs.some(k=>Object.hasOwn(value,k)&&value[k]===true)) throw Error("Invalid post-processing limit");
+   clean[key]=val;
+  } else throw Error("Invalid post-processing option");
+ }
+ return clean;
+}
+export function postProcessingFromHeader(raw) {
+ if(raw===null) return {};
+ if(!raw||raw.length>1024) throw Error("Invalid post-processing header");
+ return validatePostProcessing(JSON.parse(decodeURIComponent(raw)));
+}
+function postPanel(){
+ const flags=Object.entries(postFlags).map(([key,label])=>'<label class="post-check"><input type="checkbox" data-post="'+key+'"> '+label+'</label>').join('');
+ const limits=Object.entries(postLimits).map(([key,[label,min,max,hint,needs]])=>
+  '<div class="tuning-field"><label for="post-'+key+'">'+label+'</label><input id="post-'+key+'" type="number" data-post="'+key+
+  '" data-needs="'+needs.join(' ')+'" min="'+min+'" max="'+max+'" step="1" placeholder="'+hint+'" disabled></div>').join('');
+ return '<details class="advanced"><summary>Post-processing</summary><small>Optional cleanup after transcription. Leave all unchecked for the original engine output.</small><div class="tuning-fields">'+flags+limits+'</div></details>';
+}
+
+export function page({signedIn,configured,canUpload,postReady=false,jobs=[]}) {
  if(!signedIn) return html(configured
    ? '<form class="card login-card" action="/login" method="post"><button type="submit">Login</button></form>'
    : '<section class="card welcome" role="status"><p>Login is temporarily unavailable.</p></section>');
  return html('<div class="workspace"><section class="card" aria-labelledby="upload-heading"><h2 id="upload-heading">New transcription</h2>'+
  (canUpload?'<form id="upload"><div class="file-field"><label for="file">Audio or video file</label><input id="file" type="file" accept=".mp4,.m4a,.mov,.mkv,.webm,.mp3,.wav,.ogg,.opus,.flac" required><small>Up to 80 MiB per file. Everyone with access can see the filename and download the finished SRT.</small></div><div class="language-field"><label for="language">Spoken language</label><select id="language">'+Object.entries(label).map(([v,k])=>'<option value="'+v+'">'+k+'</option>').join('')+
- '</select></div>'+tuningPanel()+'<button type="submit">Add to queue</button><p id="upload-progress" class="upload-progress" role="status" hidden></p></form>':'<p>Uploads are paused until the Windows worker is configured.</p>')+
+ '</select></div>'+tuningPanel()+(postReady?postPanel():'')+'<button type="submit">Add to queue</button><p id="upload-progress" class="upload-progress" role="status" hidden></p></form>':'<p>Uploads are paused until the Windows worker is configured.</p>')+
  '</section><section class="card results" aria-labelledby="queue-heading"><h2 id="queue-heading">Shared queue</h2><p class="queue-note">One job at a time. Results expire after 24 hours.</p>'+
  (jobs.length?'<ul id="jobs" class="jobs">'+jobs.map(j=>'<li data-job="'+escape(j.id)+'" data-status="'+escape(j.status)+'"><span class="job-title">'+escape(j.name)+' <small>'+escape(label[j.language])+'</small></span><span class="job-status" role="status">'+escape(show[j.status]||"Pending")+'</span><a class="download" href="/jobs/'+encodeURIComponent(j.id)+'/download"'+(j.status==="ready"?'':' hidden')+'>Download SRT ↓</a></li>').join('')+'</ul>':'<div class="empty"><p>No transcriptions yet.</p></div>')+
  '</section></div>',true);
 }
 export const uiScript = `
 const form=document.querySelector('#upload');
-if(form){form.addEventListener('submit',ev=>{
+if(form){
+ const postSwitches=[...form.querySelectorAll('[data-post][type="checkbox"]')];
+ const syncPost=()=>{
+  const active=new Set(postSwitches.filter(field=>field.checked).map(field=>field.dataset.post));
+  for(const field of form.querySelectorAll('[data-needs]'))field.disabled=!field.dataset.needs.split(' ').some(key=>active.has(key));
+ };
+ form.addEventListener('change',syncPost);
+ syncPost();
+ form.addEventListener('submit',ev=>{
  ev.preventDefault();
  const file=document.querySelector('#file').files[0];
  const button=form.querySelector('button'), status=document.querySelector('#upload-progress');
@@ -87,11 +132,17 @@ if(form){form.addEventListener('submit',ev=>{
  const encoded=encodeURIComponent(JSON.stringify(tuning));
  if(encoded.length>4096){button.disabled=false;status.textContent='Engine settings are too long.';return}
  if(Object.keys(tuning).length)x.setRequestHeader('X-Engine-Tuning',encoded);
+ const post={};
+ for(const field of form.querySelectorAll('[data-post]:not(:disabled)')){
+  if(field.type==='checkbox' ? field.checked : field.value!=='')
+   post[field.dataset.post]=field.type==='checkbox'?true:Number(field.value);
+ }
+ if(Object.keys(post).length)x.setRequestHeader('X-Post-Processing',encodeURIComponent(JSON.stringify(post)));
  x.upload.onprogress=e=>{if(e.lengthComputable)status.textContent='Uploading '+Math.floor(100*e.loaded/e.total)+'%…'};
  x.onload=()=>{
    if(x.status===201){location.reload();return}
    button.disabled=false;
-   status.textContent=({400:'Check the upload and advanced settings.',401:'Sign in again to upload.',403:'Refresh the page and try again.',413:'This file is over the limit.',415:'Unsupported audio or video format.',429:'The shared queue or temporary storage is full. Try again after a job finishes.',503:'Uploads are paused right now.'})[x.status]||'Upload did not finish. Try again.';
+   status.textContent=({400:'Check the upload and advanced settings.',401:'Sign in again to upload.',403:'Refresh the page and try again.',413:'This file is over the limit.',415:'Unsupported audio or video format.',429:'The shared queue or temporary storage is full. Try again after a job finishes.',503:'The worker is not ready for these settings. Refresh and try again.'})[x.status]||'Upload did not finish. Try again.';
  };
  x.onerror=x.ontimeout=()=>{button.disabled=false;status.textContent='Upload interrupted. Try again.'};
  x.send(file);

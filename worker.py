@@ -89,6 +89,8 @@ class Client:
         h = {"Authorization": "Bearer " + self.token, "User-Agent": "SubtitleQueueWorker/1.0"}
         if path == "/worker/claim":
             h["X-Worker-Tuning"] = "1"
+        if path == "/worker/claim" or path.endswith("/heartbeat"):
+            h["X-Worker-Post-Processing"] = "1"
         if lease:
             h["X-Job-Lease"] = lease
         if content_type:
@@ -99,7 +101,7 @@ class Client:
         with self.req("/worker/claim", method="POST", data=b"") as r:
             if r.status == 204:
                 return None
-            return json.loads(r.read(8192))
+            return json.loads(r.read(16384))
 
 def job_fields(job):
     id_, language, model, lease = (job[k] for k in ("id","language","model","lease"))
@@ -137,6 +139,138 @@ def transcribe(exe, source, dest, model_dir, language, abort, smoke=False, tunin
     if not CUE.search(srt):
         raise RuntimeError("Engine did not return a timestamped subtitle")
     return srt.encode("utf-8")
+
+
+# Post-processing is opt-in and runs after XXL, not as engine arguments.
+POST_FLAGS = {"fix_casing","add_periods","remove_non_speech","remove_repeated","merge_short","split_long","fix_short_duration"}
+POST_LIMITS = {"max_chars":(16,80), "min_duration_ms":(300,4000), "gap_ms":(0,250)}
+POST_STAMP = re.compile(r"(\d{2,3}):([0-5]\d):([0-5]\d),(\d{3})")
+POST_TIMING = re.compile(POST_STAMP.pattern + r"[ \t]+-->[ \t]+" + POST_STAMP.pattern)
+POST_SPEAKER = re.compile(r"(?m)^\s*(?:[-–—]\s|[^\W\d_][\w .'-]{0,24}:\s)")
+POST_FINAL = frozenset(".!?…؟。！？։।")
+POST_CLOSERS = "\"'”’»)]}」』"
+
+def validate_post_processing(settings):
+    if type(settings) is not dict or len(settings) > len(POST_FLAGS)+len(POST_LIMITS):
+        raise ValueError("Invalid post-processing settings")
+    for key,value in settings.items():
+        if key in POST_FLAGS and value is True:
+            continue
+        if key in POST_LIMITS and type(value) is int and POST_LIMITS[key][0] <= value <= POST_LIMITS[key][1]:
+            continue
+        raise ValueError("Invalid post-processing setting")
+    if (("max_chars" in settings and not (settings.get("split_long") or settings.get("merge_short")))
+        or ("min_duration_ms" in settings and not settings.get("fix_short_duration"))
+        or ("gap_ms" in settings and not (settings.get("split_long") or settings.get("fix_short_duration")))):
+        raise ValueError("Post-processing limit without corresponding option")
+    return settings
+
+def _post_stamp(groups):
+    hours,minutes,seconds,millis = map(int, groups)
+    return ((hours*60+minutes)*60+seconds)*1000+millis
+
+def _post_fmt(ms):
+    sec,ms=divmod(ms,1000)
+    mins,sec=divmod(sec,60)
+    hours,mins=divmod(mins,60)
+    return f"{hours:02}:{mins:02}:{sec:02},{ms:03}"
+
+def _post_wrap(words,width):
+    lines=[]
+    for word in words:
+        if lines and len(lines[-1])+1+len(word)<=width:
+            lines[-1]+=" "+word
+        else:
+            lines.append(word)
+    return lines
+
+def post_process(data, settings, audio_ms):
+    options=validate_post_processing(settings)
+    if not options:
+        return data
+    width=options.get("max_chars",42)
+    gap=options.get("gap_ms",24)
+    minimum=options.get("min_duration_ms",1000)
+    cues=[]
+    for block in re.split(r"\n[ \t]*\n+",data.decode("utf-8-sig").replace("\r\n","\n").replace("\r","\n").strip()):
+        index,timing,*lines=block.split("\n")
+        match=POST_TIMING.fullmatch(timing)
+        if not re.fullmatch(r"[0-9]+",index.strip()) or not match or not lines:
+            raise ValueError("Unexpected SRT format")
+        start,end=_post_stamp(match.groups()[:4]),_post_stamp(match.groups()[4:])
+        if end<=start or (cues and start<cues[-1][0]):
+            raise ValueError("Invalid SRT timing")
+        cues.append((start,end,"\n".join(lines)))
+    def plain(text):
+        return not any(c in text for c in "<>{}") and not POST_SPEAKER.search(text)
+    def closed(text):
+        return text.rstrip().rstrip(POST_CLOSERS).endswith(tuple(POST_FINAL))
+    filtered=[]
+    prior=None
+    for start,end,text in cues:
+        visible=re.sub(r"<[^<>]*>", "", text).strip()
+        normalized=" ".join(visible.split())
+        if options.get("remove_non_speech") and re.fullmatch(r"(?:\[[^\[\]\n]+\]|\([^()\n]+\)|[♪♫]+)(?:\s+(?:\[[^\[\]\n]+\]|\([^()\n]+\)|[♪♫]+))*",visible):
+            continue
+        repeated=prior==text
+        prior=text
+        if options.get("remove_repeated") and repeated:
+            continue
+        if plain(text) and filtered and options.get("merge_short"):
+            a,b,prev=filtered[-1]
+            prev_flat=" ".join(prev.split())
+            if plain(prev) and not closed(prev) and 0<=start-b<=300 and end-a<=6000 and len(prev_flat)<=width//2 and len(prev_flat)+1+len(normalized)<=width*2:
+                joined=_post_wrap((prev_flat+" "+normalized).split(),width)
+                if len(joined)<=2:
+                    filtered[-1]=(a,end,"\n".join(joined))
+                    continue
+        filtered.append((start,end,text))
+    # Preserve the transcript if filtering would otherwise remove every cue.
+    if not filtered:
+        return data
+    result=[]
+    for start,end,text in filtered:
+        if options.get("split_long") and plain(text) and any(len(line)>width for line in text.splitlines()):
+            lines=_post_wrap(text.split(),width)
+            chunks=["\n".join(lines[i:i+2]) for i in range(0,len(lines),2)]
+            weights=[len(chunk.replace("\n"," ")) for chunk in chunks]
+            total=sum(weights)
+            budget=end-start-gap*(len(chunks)-1)
+            if len(chunks)==1 or budget>=500*len(chunks):
+                elapsed=0
+                spans=[]
+                for i,(chunk,n) in enumerate(zip(chunks,weights)):
+                    a=start+i*gap+budget*elapsed//total
+                    elapsed+=n
+                    b=start+i*gap+budget*elapsed//total
+                    spans.append((a,b,chunk))
+                if all(b-a>=500 for a,b,_ in spans) or len(spans)==1:
+                    result.extend(spans)
+                    continue
+        result.append((start,end,text))
+    output=[]
+    last_terminal=True
+    for i,(start,end,text) in enumerate(result):
+        if plain(text):
+            if options.get("fix_casing") and last_terminal:
+                for pos,char in enumerate(text):
+                    if char.isalpha():
+                        text=text[:pos]+char.upper()+text[pos+1:]
+                        break
+            boundary=i+1==len(result) or result[i+1][0]-end>=800
+            if options.get("add_periods") and boundary and not closed(text):
+                base=text.rstrip().rstrip(POST_CLOSERS)
+                if base and base[-1].isalnum():
+                    text=base+"."+text[len(base):]
+        last_terminal=closed(text)
+        if options.get("fix_short_duration"):
+            ceiling=min(audio_ms,result[i+1][0]-gap) if i+1<len(result) else audio_ms
+            end=max(end,min(ceiling,start+minimum))
+        output.append(f"{i+1}\n{_post_fmt(start)} --> {_post_fmt(end)}\n{text}")
+    processed=("\n\n".join(output)+"\n").encode("utf-8")
+    if len(processed)>MAX_RESULT:
+        raise ValueError("Post-processed subtitles exceed the output size limit")
+    return processed
 
 def normalize(ffmpeg, source, dest, abort, track=1):
     """Force a local, non-playlist demuxer before passing normalized audio to XXL."""
@@ -203,9 +337,14 @@ def process(client, job, exe, model_dir, spool, ffmpeg):
             if abort.is_set():
                 return
             tuning = validate_tuning(job.get("tuning", {}))
+            post = validate_post_processing(job.get("postProcessing", {}))
             wav = root/'normalized.wav'
             normalize(ffmpeg, source, wav, abort, tuning.get("ff_track", 1))
             srt = transcribe(exe, wav, out, model_dir, language, abort, tuning=tuning)
+            if post and not abort.is_set():
+                with wave.open(str(wav), "rb") as audio:
+                    duration = audio.getnframes()*1000//audio.getframerate()
+                srt = post_process(srt,post,duration)
             if not abort.is_set():
                 with client.req(base+"/complete", data=srt, method="POST", lease=lease,content_type="application/x-subrip"):
                     pass

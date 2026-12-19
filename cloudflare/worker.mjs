@@ -1,5 +1,5 @@
 import {setup,userSession,makeLogin,finishLogin,workerAllowed,hasWorkerVerifier,sessionName,loginName,cookie} from "./auth.mjs";
-import {html,page,languages,uiScript,tuningFromHeader} from "./ui.mjs";
+import {html,page,languages,uiScript,tuningFromHeader,postProcessingFromHeader} from "./ui.mjs";
 import {style} from "./style.mjs";
 export {SubtitleQueue} from "./queue.mjs";
 
@@ -63,7 +63,7 @@ async function route(req,env) {
   const canUpload=!!queue&&hasWorkerVerifier(env);
   if(method==="GET"&&path==="/") {
     const jobs=owner&&queue?await queue.list(owner):[];
-    const res=text(page({signedIn:!!owner,configured,canUpload,jobs}),200,"text/html; charset=utf-8");
+    const res=text(page({signedIn:!!owner,configured,canUpload,jobs,postReady:!!owner&&canUpload&&await queue.postReady(owner)}),200,"text/html; charset=utf-8");
     // Keep Origin on same-origin browser form POSTs but never send a cross-origin referrer.
     res.headers.set("Referrer-Policy","same-origin");
     return res;
@@ -93,7 +93,10 @@ async function route(req,env) {
     let tuning;
     try { tuning=tuningFromHeader(req.headers.get("X-Engine-Tuning")); }
     catch { return text("Invalid engine settings",400); }
-    return queue.upload(owner,{name,language,size,tuning},req.body);
+    let postProcessing;
+    try { postProcessing=postProcessingFromHeader(req.headers.get("X-Post-Processing")); }
+    catch { return text("Invalid post-processing settings",400); }
+    return queue.upload(owner,{name,language,size,tuning,postProcessing},req.body);
   }
   return text("Not found",404);
 }
